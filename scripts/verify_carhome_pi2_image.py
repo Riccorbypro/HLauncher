@@ -45,7 +45,7 @@ def verify(root, source, base_sha, country):
         path = root / directory
         require(not path.exists() or not any(path.iterdir()), f'Pre-existing state in {directory}')
     for pattern in ('etc/ssh/ssh_host_*', 'root/.ssh/authorized_keys*', 'home/*/.ssh/authorized_keys*',
-                    'etc/hlauncher-ssh-autostart', 'etc/systemd/system/*.wants/ssh.*',
+                    'etc/shadow-', 'etc/hlauncher-ssh-autostart', 'etc/systemd/system/*.wants/ssh.*',
                     'etc/systemd/system/*diagnostic-access*', 'boot/HLAUNCHER-CRZ-*',
                     'boot/HLAUNCHER-SETUP.txt'):
         require(not any(root.glob(pattern)), f'Development access or prior state: {pattern}')
