@@ -2,12 +2,14 @@
 import json
 from pathlib import Path
 import tempfile
+import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from hlauncher.protocol import session
 from hlauncher.protocol.carhome_scan import BootScan
 from hlauncher.protocol.vehicle_can import CARHOME, GENERAL, HONDALINK, ILLUMINATION_ID, VehicleSubscription
+from hlauncher.protocol_diagnostics import ProtocolDiagnostics
 from hlauncher.setup_state import SetupState
 from hlauncher.vehicle_protocol import VehicleTraffic
 from test_vehicle_can import can_data, incoming
@@ -144,6 +146,50 @@ class CarHomeCAN(unittest.TestCase):
                     self.assertEqual(events[0]['carhome_profile'], 'auto_scan')
                     _, stop = self.request(feed, CARHOME, 'off', at=1)
                     self.assertEqual(stop, [b'\2\0\0\n\1\0'])
+
+    def test_vehicle_menu_uses_accepted_carhome_readings_from_startup_subscription(self):
+        feed = VehicleSubscription()
+        feed.authorize(1, b'AQIDBAUG', b'\x02\x03\x04\x05\x06\x07')
+        feed.carhome_scan = Mock()
+        feed.carhome_scan.select.return_value = ((0x294, 0x305, 0x12F96150), ())
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        with patch.dict('os.environ', HLAUNCHER_CARHOME_CAN_SCAN='1'):
+            diagnostics = ProtocolDiagnostics(folder, vehicle_path=Path(folder) / 'vehicle.json')
+            self.addCleanup(diagnostics.close)
+            diagnostics.observe(dict(state='connected', uuid='cafe', device='test-radio'))
+            events, _ = self.request(feed, CARHOME, scope='driving')
+            for event in events:
+                diagnostics.observe(event)
+
+            # The radio leaves the startup request active when the Vehicle page opens.
+            self.assertEqual(self.request(feed, CARHOME, scope='vehicle', at=1), ([], []))
+            records = [(0x294, bytes.fromhex('2000000000001000')),
+                       (0x305, bytes.fromhex('00100000000000')),
+                       (0x12F96150, bytes.fromhex('00640000000000'))]
+            events = []
+            feed.observe(1, 0xc1, b'\x02\x00\xc0', events)
+            feed.observe(1, 0xc1, can_data(records, key=feed.keys[1]), events)
+            for event in events:
+                diagnostics.observe(event)
+            debug = {row['api_id']: row['value'] for row in diagnostics.snapshot()['vehicle_signals']
+                     if row['received']}
+            self.assertIs(debug[68], True)
+            self.assertIs(debug[85], False)
+            self.assertEqual(debug[163], 0)
+            self.assertIn(87, debug)
+            self.assertIn(51, debug)
+
+            display, _, reports = diagnostics.vehicle_plugin_snapshot(time.monotonic())
+            self.assertEqual(display['link'], 'Receiving vehicle data')
+            for key in (68, 85, 87, 51, 163):
+                with self.subTest(api_id=key):
+                    self.assertEqual(display['readings'][str(key)], debug[key])
+            self.assertEqual(reports, {})
+
+            diagnostics.observe(dict(state='closed', uuid='cafe'))
+            display, _, _ = diagnostics.vehicle_plugin_snapshot(time.monotonic())
+            self.assertEqual(display['link'], 'Radio disconnected')
+            self.assertIs(display['readings']['68'], True)
 
     def test_rejected_startup_profile_falls_back_to_two_core_sources_once(self):
         feed = VehicleSubscription()

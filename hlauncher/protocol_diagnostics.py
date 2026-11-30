@@ -9,7 +9,7 @@ import shutil
 import threading
 import time
 from .config import STATE_DIR
-from .protocol.vehicle_can import DRIVING_API_IDS, PARKING_DIAGNOSTIC_API_IDS, SCOPED_API_IDS
+from .protocol.vehicle_can import CARHOME, DRIVING_API_IDS, PARKING_DIAGNOSTIC_API_IDS, SCOPED_API_IDS
 from .vehicle_last_known import VehicleLastKnown
 from .vehicle_protocol import VehicleTraffic
 
@@ -198,10 +198,14 @@ class ProtocolDiagnostics:
                 self.live_vin = identity['vin']
             if identity and any(saved.readings.get(key) != value for key, value in identity.items()):
                 saved.update(identity, now)
-        if state == 'honda_can_data' and active and self.connected and event.get('scope') == 'vehicle':
-            if event['data_type']:
-                saved.update_report(event['data_type'], event['records'], now)
-            else:
+        if state == 'honda_can_data' and self.connected:
+            vehicle_request = active and event.get('scope') == 'vehicle'
+            # CarHome keeps its first subscription while the user switches pages.
+            carhome_readings = event.get('protocol') == CARHOME and event.get('settings_status') == 'accepted'
+            if data_type := event.get('data_type', 0):
+                if vehicle_request:
+                    saved.update_report(data_type, event['records'], now)
+            elif vehicle_request or carhome_readings:
                 readings = self.vehicle_readings_from(event)
                 if readings:
                     self.vehicle_feed_at = now
@@ -245,7 +249,9 @@ class ProtocolDiagnostics:
         with self.lock:
             saved = self.last_vehicle
             subscription = self.vehicle.subscription
-            status = subscription.get('status') if subscription.get('scope') == 'vehicle' else None
+            scope = subscription.get('scope')
+            vehicle_feed = scope == 'vehicle' or (subscription.get('protocol') == CARHOME and scope != 'off')
+            status = subscription.get('status') if vehicle_feed else None
             if not self.connected:
                 link = 'Radio disconnected'
             elif self.vehicle_feed_at is not None and now - self.vehicle_feed_at <= 3:
