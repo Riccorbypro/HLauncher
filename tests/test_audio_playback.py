@@ -87,6 +87,45 @@ class AudioPlayback(unittest.TestCase):
         feed('music', 8192, 480)
         np.testing.assert_array_equal(np.frombuffer(output.mix(), '<f4'), np.full(1920, .25))
 
+    def test_android_auto_guidance_bursts_keep_music_in_every_playback_block(self):
+        import numpy as np
+
+        output = Playback(lambda **event: None, start_worker=False)
+        music = dict(sample_rate=48000, channels=2, stream=0,
+                     pcm=struct.pack('<h', 8192) * 1920)
+        guidance = dict(sample_rate=16000, channels=1, stream=1,
+                        pcm=struct.pack('<h', 4096) * 320)
+        levels = []
+        with patch('hlauncher.playback.time.monotonic') as clock:
+            for interval in range(110):
+                clock.return_value = interval / 50
+                output.feed('android-auto', music)
+                if 10 <= interval < 43 or 65 <= interval < 98:
+                    output.feed('android-auto', guidance)
+                while (block := output.mix()) is not None:
+                    levels.append(np.frombuffer(block, '<f4').mean())
+
+        self.assertEqual(len(levels), 110)
+        self.assertGreater(min(levels), .22)
+        self.assertGreater(max(levels), .34)
+
+    def test_android_auto_guidance_plays_alone_after_music_pauses(self):
+        import numpy as np
+
+        output = Playback(lambda **event: None, start_worker=False)
+        with patch('hlauncher.playback.time.monotonic') as clock:
+            clock.return_value = 0
+            output.feed('android-auto', dict(sample_rate=48000, channels=2, stream=0,
+                                            pcm=struct.pack('<h', 8192) * 1920))
+            output.feed('android-auto', dict(sample_rate=16000, channels=1, stream=1,
+                                            pcm=struct.pack('<h', 4096) * 1600))
+            self.assertIsNotNone(output.mix())
+            clock.return_value = .04
+            self.assertTrue(output.mix() is None, "Prompt advanced while media was still active")
+            clock.return_value = .1
+            guidance = np.frombuffer(output.mix(), '<f4')
+        self.assertAlmostEqual(float(guidance.mean()), .125, places=3)
+
     def test_idle_flush_preserves_resampler_tail_and_restarts_after_a_gap(self):
         import numpy as np
         output=Playback(lambda **v:None,start_worker=False)
