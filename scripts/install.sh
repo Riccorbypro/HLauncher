@@ -10,11 +10,15 @@ if [[ ${VERSION_CODENAME:-} != bookworm || $(uname -m) != aarch64 ]]; then
   echo 'This installer targets Raspberry Pi OS Bookworm (64-bit).'
   exit 1
 fi
+board=${HLAUNCHER_BOARD:-pi4}
+[[ $board == pi4 || $board == btt-pi2 ]] || { echo 'HLAUNCHER_BOARD must be pi4 or btt-pi2'; exit 1; }
+pi_packages=(raspi-config)
+if [[ $board == btt-pi2 ]]; then pi_packages=(); fi
 apt-get update
 apt-get install -y python3 python3-pil python3-numpy python3-dbus python3-gi python3-bleak \
   bluez bluez-alsa-utils libasound2-plugin-bluez alsa-utils openssl pipewire pipewire-bin libspa-0.2-modules libsamplerate0 libsoxr0 \
   nodejs npm patch libudev-dev libusb-1.0-0 libdrm2 libavcodec59 libavutil57 libswscale6 \
-  fonts-dejavu-core fbset usbutils build-essential pkg-config libpipewire-0.3-dev network-manager iproute2 iw rfkill raspi-config initramfs-tools overlayroot openssh-server avahi-daemon
+  fonts-dejavu-core fbset usbutils build-essential pkg-config libpipewire-0.3-dev network-manager iproute2 iw rfkill initramfs-tools overlayroot openssh-server avahi-daemon "${pi_packages[@]}"
 bash scripts/install_button_audio.sh
 root=/opt/hlauncher
 if [[ $(pwd -P) == "$root" ]]; then
@@ -48,7 +52,11 @@ systemctl daemon-reload
 systemctl disable hlauncher-pipewire.service
 # Offline image builds have no running systemd instance to stop.
 if [[ -d /run/systemd/system ]]; then systemctl stop hlauncher-pipewire.service; fi
-/usr/bin/python3 -m hlauncher.storage --prepare
+if [[ $board == pi4 ]]; then
+  /usr/bin/python3 -m hlauncher.storage --prepare
+else
+  echo 'BTT image: Raspberry Pi storage-protection preparation is unavailable.'
+fi
 /usr/bin/python3 "$root/scripts/check.py"
 echo
 echo 'Installed. No HLauncher services were started.'

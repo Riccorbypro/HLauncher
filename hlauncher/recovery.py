@@ -108,6 +108,13 @@ def escape_keyfile(value):
     return r'\s' * left + value[left:].replace('\\', r'\\')
 
 
+
+def wifi_country_command(country):
+    if os.environ.get('HLAUNCHER_BOARD') == 'btt-pi2':
+        return ['iw', 'reg', 'set', country]
+    return ['raspi-config', 'nonint', 'do_wifi_country', country]
+
+
 class Maintenance:
     def __init__(self, state=None, run=execute):
         self.state = state or SetupState(); self.run = run
@@ -267,7 +274,7 @@ class Maintenance:
         was_hotspot = self.ap
         try:
             if self.wifi_country() != country:
-                self.run(['raspi-config', 'nonint', 'do_wifi_country', country], timeout=15)
+                self.run(wifi_country_command(country), timeout=15)
             with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.hlauncher-', delete=False) as pending:
                 name = Path(pending.name)
                 try:
@@ -329,7 +336,7 @@ class Maintenance:
         if not re.search(r'^country [A-Z]{2}:', domain, re.MULTILINE):
             configured = os.environ.get('HLAUNCHER_WIFI_COUNTRY', 'US')
             country = configured if re.fullmatch('[A-Z]{2}', configured) else 'US'
-            run(['raspi-config', 'nonint', 'do_wifi_country', country], 'country setup', timeout=15)
+            run(wifi_country_command(country), 'country setup', timeout=15)
         # rfkill and NetworkManager keep separate radio state. Enable both, even
         # if the initial boot unblocked rfkill before NM restored a disabled state.
         with self.scan_lock:

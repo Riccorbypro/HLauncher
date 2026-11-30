@@ -7,9 +7,9 @@ from pathlib import Path
 import sys
 
 ROOT=Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(ROOT/'plugins/carplay/runtime/video'))
-import h264
-from hlauncher_sdk.video.avdecode import AvDecoder,_FrameHead
+sys.path.insert(0,str(ROOT/'sdk'))
+from hlauncher_sdk.video import h264
+from hlauncher_sdk.video.avdecode import _FrameHead
 
 
 def run():

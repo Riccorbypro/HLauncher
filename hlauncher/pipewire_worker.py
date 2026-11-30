@@ -5,6 +5,7 @@ No session manager or Bluetooth monitor: BlueALSA retains the HondaLink profiles
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import signal
 import subprocess
@@ -43,11 +44,16 @@ def configure_ports(sink="hlauncher_record"):
         pw_run(['pw-link', f'hlauncher_eq_output:capture_{channel}', f'{sink}:{port}'])
 
 
-def hdmi_card_index():
-    for path in Path('/proc/asound').glob('card[0-9]*/id'):
-        if path.read_text().strip() == 'vc4hdmi0':
+def hdmi_card_index(asound=Path('/proc/asound'), config=None):
+    config = config or Path(__file__).resolve().parents[1] / 'config/alsa-hdmi.conf'
+    match = re.search(r'pcm "(?:hdmi|plughw|hw):CARD=([^,"\n]+),DEV=[0-9]+"', config.read_text())
+    if not match:
+        raise RuntimeError('Private HDMI hardware card is not configured')
+    card = match[1]
+    for path in asound.glob('card[0-9]*/id'):
+        if path.read_text().strip() == card:
             return int(path.parent.name[4:])
-    raise RuntimeError('HDMI audio card vc4hdmi0 is unavailable')
+    raise RuntimeError(f'HDMI audio card {card} is unavailable')
 
 
 def main():

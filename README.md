@@ -58,6 +58,8 @@ method is planned.
 
 ## Flash and set up
 
+For **BTT Pi 2**, follow the [board setup and image build guide](docs/btt-pi2.md).
+
 1. Download **`HLauncher-VERSION-pi4.img.xz`** and `SHA256SUMS` from
    [Releases](https://github.com/evy0311/HLauncher/releases). Choose the disk image,
    rather than a source archive or `.hlu` update file.

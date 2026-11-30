@@ -6,6 +6,11 @@ versioned release image.
 
 The reference setup is a Pi 4 running Raspberry Pi OS Lite Bookworm, 64-bit. It uses HDMI and Bluetooth to the radio and a locally connected Carlinkit dongle. No X11, Wayland, browser or desktop is required.
 
+For **BTT Pi 2**, use the [Bookworm minimal setup guide](btt-pi2.md). Its
+boot-time RGB565 allocation and HDMI audio endpoint differ from the Pi 4;
+the `fbset -depth 16` instructions below cannot convert BTT's default 32 bpp
+framebuffer.
+
 ## Install
 
 On Raspberry Pi OS Lite Bookworm 64-bit:

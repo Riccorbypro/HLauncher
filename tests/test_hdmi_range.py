@@ -33,7 +33,7 @@ class HDMI(unittest.TestCase):
         self.assertEqual(lib.drmModeAtomicFree.call_count,2)
     def test_readback_failure_is_not_a_success(self):
         kms=SimpleNamespace(fd=1,io_lock=threading.RLock())
-        with patch('hlauncher.hdmi_calibration.properties',return_value={'Broadcast RGB':(9,2)}),patch('hlauncher.hdmi_calibration.commit_range'):
+        with patch('hlauncher.hdmi_calibration.properties',return_value={'Broadcast RGB':(9,2,{b'Automatic':0,b'Full':1,b'Limited 16:235':2})}),patch('hlauncher.hdmi_calibration.commit_range'):
             with self.assertRaisesRegex(RuntimeError,'readback'):broadcast_rgb(kms,1)
     def test_native_color_probe_reports_actual_crtc_capabilities_and_frees_objects(self):
         from hlauncher.hdmi_calibration import native_color_status,ObjectProperties,Property

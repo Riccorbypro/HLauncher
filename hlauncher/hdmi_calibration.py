@@ -34,6 +34,10 @@ def startup_range(path=None,environ=None):
     return NAMES[saved.value] if saved.path.exists() else env.get('HLAUNCHER_HDMI_RGB','limited').lower()
 
 
+class PropertyEnum(C.Structure):
+    _fields_ = [('value', C.c_uint64), ('name', C.c_char * 32)]
+
+
 class Property(C.Structure):
     _fields_=[('id',C.c_uint32),('flags',C.c_uint32),('name',C.c_char*32),
               ('count_values',C.c_int),('values',C.POINTER(C.c_uint64)),
@@ -42,6 +46,7 @@ class Property(C.Structure):
 
 
 def properties(kms):
+    """Copy connector properties as (id, native value, enum-name mapping)."""
     if kms is None or kms.fd is None:raise RuntimeError('HDMI range control requires the DRM display')
     lib=kms.lib
     lib.drmModeGetProperty.argtypes=[C.c_int,C.c_uint32]
@@ -55,7 +60,13 @@ def properties(kms):
         for i in range(c.count_props):
             prop=lib.drmModeGetProperty(kms.fd,c.props[i])
             if not prop:continue
-            try:found[bytes(prop.contents.name).decode(errors='replace')]=(int(c.props[i]),int(c.prop_values[i]))
+            try:
+                p=prop.contents
+                enums=C.cast(p.enums,C.POINTER(PropertyEnum))
+                # libdrm owns these strings; copy metadata before freeing p.
+                values={bytes(enums[j].name):int(enums[j].value)
+                        for j in range(p.count_enums)} if p.enums else {}
+                found[bytes(p.name).decode(errors='replace')]=(int(c.props[i]),int(c.prop_values[i]),values)
             finally:lib.drmModeFreeProperty(prop)
     finally:lib.drmModeFreeConnector(connector)
     return found
@@ -82,16 +93,31 @@ def commit_range(kms,prop_id,value):
     finally:lib.drmModeAtomicFree(request)
 
 
-def broadcast_rgb(kms,value=None):
+def range_property(fields, name=None):
+    """Resolve native connector enums to Auto/Full/Limited for control and diagnostics."""
+    labels={'Broadcast RGB':(b'Automatic',b'Full',b'Limited 16:235'),
+            'quant_range':(b'default',b'full',b'limit')}
+    for candidate in (name,) if name is not None else labels:
+        if candidate not in fields:continue
+        prop_id,current,enums=fields[candidate]
+        expected=labels[candidate]
+        if any(label not in enums for label in expected):continue
+        values=tuple(enums[label] for label in expected)
+        if len(set(values))!=3 or current not in values:continue
+        return candidate,prop_id,values.index(current),values
+    raise RuntimeError('HDMI RGB range control unavailable')
+
+
+def broadcast_rgb(kms,value: int | None=None) -> int:
+    """Read or atomically set HDMI range; return the applied semantic value."""
     if kms is None or kms.fd is None:raise RuntimeError('HDMI range control requires the DRM display')
     if value is not None and (type(value) is not int or value not in (0,1,2)):raise ValueError('Invalid HDMI range')
     with getattr(kms,'io_lock',nullcontext()):
-        fields=properties(kms)
-        if 'Broadcast RGB' not in fields:raise RuntimeError('HDMI RGB range control unavailable')
-        prop_id,before=fields['Broadcast RGB']
+        name,prop_id,before,values=range_property(properties(kms))
         if value is None:return before
-        commit_range(kms,prop_id,value)
-        actual=properties(kms)['Broadcast RGB'][1]
+        commit_range(kms,prop_id,values[value])
+        try:actual=range_property(properties(kms),name)[2]
+        except RuntimeError as exc:raise RuntimeError('HDMI range readback did not match') from exc
         if actual!=value:raise RuntimeError('HDMI range readback did not match')
         return actual
 
@@ -132,7 +158,8 @@ def native_color_status(kms):
 def output_status(kms):
     if kms is None:return dict(backend='fbdev',test_bits=16,range='Unavailable')
     with getattr(kms,'io_lock',nullcontext()):fields=properties(kms)
-    value=fields.get('Broadcast RGB',(None,None))[1]
+    try:value=range_property(fields)[2]
+    except RuntimeError:value=None
     result=dict(backend='drm',connector=int(kms.connector.value),test_bits=32,
                 range=RANGES[value] if value in (0,1,2) else 'Unavailable')
     for name in ('Colorspace','max bpc','link-status'):
