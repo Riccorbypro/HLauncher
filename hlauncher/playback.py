@@ -18,6 +18,11 @@ RATE = 48000
 FRAMES = 960  # 20 ms at the mixer output rate.
 BLOCK = FRAMES * 8  # Stereo float32 throughout the mixer and EQ transport.
 
+# These stream IDs match the Android Auto bridge's media and prompt outputs.
+ANDROID_AUTO_MEDIA = ('android-auto', 0)
+ANDROID_AUTO_PROMPTS = (('android-auto', 1), ('android-auto', 2))
+PROMPT_MEDIA_GRACE = .08  # Four mixer blocks, matching the ALSA buffer.
+
 
 class Stream:
     def __init__(self, rate, channels):
@@ -103,6 +108,8 @@ class Playback:
     def mix(self):
         # Preserve source PCM in float; sum streams without normalization or clipping.
         with self.condition:
+            media = self.streams.get(ANDROID_AUTO_MEDIA)
+            prompts = tuple(self.streams.get(key) for key in ANDROID_AUTO_PROMPTS) if media else ()
             jobs = []
             for entry in self.streams.values():
                 raw = b''.join(entry.queue)
@@ -136,6 +143,10 @@ class Playback:
         now = time.monotonic()
         ready = [entry for entry, _ in jobs if len(entry.pending) >= BLOCK
                  or (entry.pending and now - entry.last_input > .15)]
+        # SoXR can return several prompt blocks at once. If media is still
+        # arriving, wait for its next block before advancing a prompt alone.
+        if media is not None and media not in ready and now - media.last_input < PROMPT_MEDIA_GRACE:
+            ready = [entry for entry in ready if entry not in prompts]
         if not ready:
             return None
         mixed=np.zeros(FRAMES*2,dtype=np.float32)
