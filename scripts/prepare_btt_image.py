@@ -48,6 +48,8 @@ def prepare(root: Path, country: str) -> None:
     # Use upstream's managed first-boot account, not Armbian's interactive wizard.
     (root / 'root/.not_logged_in_yet').unlink(missing_ok=True)
     subprocess.run(['usermod', '--root', str(root), '--password', '!', 'root'], check=True)
+    # usermod saves the previous factory credential in this backup.
+    (root / 'etc/shadow-').unlink(missing_ok=True)
     (root / 'etc/hlauncher-ssh-managed').write_text('1\n')
     ssh = root / 'etc/ssh/sshd_config.d'
     ssh.mkdir(parents=True, exist_ok=True)
