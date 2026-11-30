@@ -129,6 +129,7 @@ rm -rf "$work/root/tmp/hlauncher-source"
 rm -f "$work/root/etc/resolv.conf"
 cp -a "$work/resolv.conf" "$work/root/etc/resolv.conf"
 if [[ -e $work/policy-rc.d ]]; then cp -a "$work/policy-rc.d" "$policy"; else rm "$policy"; fi
+python3 "$source_root/scripts/verify_carhome_pi2_image.py" "$work/root" "$source_root" "$base_sha" "$country"
 sync
 umount "$work/root/boot"
 for path in dev/pts dev proc sys run ''; do umount "$work/root/$path"; done

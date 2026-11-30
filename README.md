@@ -61,6 +61,7 @@ method is planned.
 ## Flash and set up
 
 For **BTT Pi 2**, follow the [board setup and image build guide](docs/btt-pi2.md).
+For the combined CR-Z image, see [BTT Pi 2 and CarHome test build](docs/custom-carhome-pi2.md).
 
 1. Download **`HLauncher-VERSION-pi4.img.xz`** and `SHA256SUMS` from
    [Releases](https://github.com/evy0311/HLauncher/releases). Choose the disk image,
