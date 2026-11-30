@@ -164,7 +164,7 @@ def hardware(ui):
         for i,label in enumerate(('Left','Right','Stereo')):
             x=24+i*228;p.button((x,184,x+216,244),label,lambda label=label:ui.tone_test.start(label),size=23)
         p.button((24,280,240,324),'Stop',ui.tone_test.stop,secondary=True,size=22)
-        p.notice(ui.tone_test.error or ('Playing '+ui.tone_test.channel if ui.tone_test.until else 'Ready'),360)
+        p.notice(ui.tone_test.error or ('Playing '+ui.tone_test.channel if ui.tone_test.until else ''),360)
     elif kind=='volume':
         p.text((24,128),'Native radio volume · experimental',23)
         p.text((24,170),'One press and release per tap. No automatic repeats.',17)
@@ -197,7 +197,6 @@ def hardware(ui):
                 result=max((getattr(ui.host,'button_results',{}).get(key,{}) for key in keys),key=lambda v:v.get('sequence',0))
                 p.text((x+12,y+58),p.fit(result.get('result','No command yet'),192,12),12)
                 p.button((x+8,y+80,x+208,y+124),'Test '+label,lambda name=name:ui.test_radio_button(name),size=16)
-            p.text((24,452),'RX counts radio inputs · Test sends a command to the phone',14)
         else:
             p.info(176,'Track controls',ui.inputs.control_status.get('avrcp','Starting'))
             p.info(212,'Phone / voice',ui.inputs.control_status.get('hfp','Starting'))

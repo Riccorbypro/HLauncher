@@ -118,3 +118,29 @@ to adopt the compact layout/runtime; subsequent compatible app updates retain
 the normal signed update and rollback mechanism.
 
 Bluetooth audio owns `org.bluealsa` exclusively; the stock `bluealsa.service` is masked. HLauncher reports systemd readiness after HondaLink profiles register. Radio reconnects react to BlueZ events, with bounded retry backoff. Display preparation runs independently after profile registration. First-boot SSH/network/storage maintenance follows readiness rather than blocking pairing.
+
+
+## Export diagnostic logs to USB
+
+While parked, plug in a USB flash drive and open **Settings → System → Export
+diagnostic logs**. Choose a destination even when only one drive is attached.
+The picker shows the drive label, capacity and available space. Use **Refresh**
+after inserting or reconnecting a drive. FAT32, exFAT, ext4 and NTFS are supported
+when the corresponding Linux filesystem driver is available. A drive needs at
+least 20 MB free. SD-card export is not offered.
+
+Collection runs in the background without Wi-Fi, SSH or a terminal. The exporter
+does not enable Debug mode. It saves a timestamped ZIP inside **HLauncher
+Diagnostics** on the selected USB drive and displays its filename and destination
+only after flushing the export. Existing files are not overwritten. Read-only,
+unsupported, disconnected or full drives produce an error; a failed export is
+not reported as complete. Before unplugging USB, use **System → Shut down** and
+wait for shutdown. Copy and share the ZIP manually; HLauncher does not upload it.
+
+The ZIP includes the current-boot launcher journal (60 entries), the last 30
+error-log lines, related service journals/status/restart counts, bounded current
+and rotated logs, update/runtime/system summaries, OS/kernel/USB context and a
+manifest of missing or truncated sections. Credentials and personal identifiers
+are masked. Raw protocol payloads are excluded; available recent captures supply
+sanitized event metadata only. Debug mode Off is stated explicitly, and missing
+logs or an unavailable command do not stop the remaining collection.

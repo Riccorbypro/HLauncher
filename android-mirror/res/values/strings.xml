@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">HondaLink Headunit</string>
+    <string name="touch_name">HLauncher Radio Touch</string>
+    <string name="touch_description">Route HondaLink one- and two-finger gestures to the selected HDMI display, including Android Auto, other apps, menus and desktop controls. Continues while other phone apps are open. Never sends touch to the phone screen, reads app content, or intercepts Bluetooth call/media controls.</string>
+</resources>

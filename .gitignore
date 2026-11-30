@@ -30,3 +30,6 @@ dist/
 
 # Private Baby Monitor source, patch, and Pi install archive
 /.local-baby-monitor/
+
+# Generated Xcode tool caches
+/ios-hondalink-drive/com.apple.DeveloperTools/

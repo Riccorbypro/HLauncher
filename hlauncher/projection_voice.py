@@ -26,10 +26,12 @@ def normalize_call(details):
         number = re.sub(r'[ ().-]', '', number)
         if re.fullmatch(r'\+?[0-9]{1,32}', number):
             call['number'] = number
-    if details.get('phase') in ('incoming', 'active', 'held'):
+    if details.get('phase') in ('incoming', 'dialing', 'alerting', 'active', 'held'):
         call['phase'] = details['phase']
     if type(details.get('incoming')) is bool:
         call['incoming'] = details['incoming']
+    if type(details.get('multiparty')) is bool:
+        call['multiparty'] = details['multiparty']
     return call
 
 
@@ -44,7 +46,7 @@ def read_voice(path=None):
         if any(type(doc.get(k)) is not bool for k in VOICE_FLAGS):return {}
         if 'call' in doc:
             call = normalize_call(doc['call'])
-            doc['call'] = call if doc['call_audio'] or call.get('phase') == 'incoming' else {}
+            doc['call'] = call if doc['call_audio'] or call.get('phase') in ('incoming', 'dialing', 'alerting') else {}
         return doc
     except (OSError,ValueError,KeyError,TypeError):return {}
 
@@ -60,7 +62,7 @@ class ProjectionVoice:
             raise ValueError('Invalid projection voice state')
         flags = {key: fields[key] for key in VOICE_FLAGS}
         call = normalize_call(fields.get('call'))
-        if not flags['call_audio'] and call.get('phase') != 'incoming':
+        if not flags['call_audio'] and call.get('phase') not in ('incoming', 'dialing', 'alerting'):
             call = {}
         old=self.sources.get(plugin,{}).get('fields')
         self.sources[plugin]=dict(fields=flags,call=call,at=time.monotonic())

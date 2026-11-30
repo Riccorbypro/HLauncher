@@ -49,8 +49,15 @@ Enable **Use car built-in GPS** on the Android Auto plugin page to advertise
 location and send fresh HondaLink coordinates when the phone subscribes.
 The phone still decides how to use those coordinates. Wireless Android Auto
 is outside this integration.
-The default discovery profile uses the original seven channels for phone
-compatibility. The optional extended telephony and media status profile is available for testing with `HLAUNCHER_AA_EXTENDED_SERVICES=1`.
+Every session advertises call status, telephony audio, microphone capture and
+media status by default. No environment flag or extra setting is needed. The
+factory radio receives call state through the shared Bluetooth HFP bridge.
+Android Auto through a compatible Carlinkit dongle uses the CarPlay plugin and
+the same audio, microphone, metadata and radio-control paths as an iPhone.
+Reported contact names and numbers are forwarded through HFP, including during
+ringing. The inspected Civic firmware ignores optional HFP name fields; number,
+direction, call state and conference status have parser support. Contact-name
+display through the radio's phonebook remains a separate integration.
 
 CarPlay and Android Auto share an exclusive projection lease. Selecting the other
 plugin stops the previous session and waits for USB release; automatic CarPlay
@@ -89,10 +96,12 @@ check, not proof of phone compatibility.
 A second Android 11 test confirmed that adding legacy identity did not resolve
 error 2. The response still contained only five endpoints. The next correction
 adds OpenAuto's microphone source and a small session sensor service (seven
-unique channels total). It does not start an HFP call or reconfigure Bluetooth.
+unique channels total at that time). It does not start an HFP call or reconfigure Bluetooth.
 `--check-services` constructs the actual service factory without USB/Bluetooth,
 and verifies unique IDs, microphone format, sensor types, video/audio and touch
-geometry. The owner subsequently confirmed Android Auto working on the project setup.
+geometry, plus the default phone-status, telephony and media-status endpoints
+(ten channels total). The owner confirmed the earlier seven-channel Android Auto
+profile working on the project setup; the full call profile needs in-car validation.
 
 Use `--check-driving-policy` to verify the parked, moving, and unknown cases
 without a radio or phone.

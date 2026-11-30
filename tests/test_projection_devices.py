@@ -91,7 +91,7 @@ class Devices(unittest.TestCase):
         with patch.object(ui.host, 'workers', {'carplay': worker}):
             self.assertEqual(projection_phone_status(ui, key, 'Connection requested'), 'Connection requested')
             with patch('hlauncher.ui.pages.time.monotonic', return_value=ui.projection_phone_request[2]+1):
-                self.assertIn('timed out', projection_phone_status(ui, key, 'Connection requested'))
+                self.assertEqual(projection_phone_status(ui, key, 'Connection requested'), 'Dongle did not respond')
             worker.metrics['phone_connection'].update(request_id='new-request', result='failed', reason='connection_timeout')
             self.assertEqual(projection_phone_status(ui, key, ''), 'Selected phone did not connect')
 

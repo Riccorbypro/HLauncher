@@ -1145,6 +1145,31 @@ class Launcher:
             self.event(state='system_'+action+'_failed', error=str(exc))
             self.draw()
 
+    def diagnostic_export_page(self):
+        if not hasattr(self, 'diagnostic_exporter'):
+            from .diagnostic_export import Exporter
+            self.diagnostic_exporter = Exporter(self.prefs.path.parent)
+        self.mode = 'diagnostic_export'
+        self.press = self.pressed_box = None
+        self.banner = ''
+        self.diagnostic_export_revision = -1
+        info, _ = self.diagnostic_exporter.snapshot()
+        if info['phase'] in ('idle','choose'):self.diagnostic_exporter.refresh()
+        self.draw()
+
+    def refresh_export_drives(self):
+        self.diagnostic_exporter.refresh()
+        self.draw()
+
+    def export_diagnostics(self, token):
+        if not self.protocols.parked_for_setup():
+            self.draw()
+            return
+        runtime = self.diagnostic_runtime()
+        runtime['projection'] = {ident:dict(worker.metrics) for ident,worker in self.host.workers.items() if ident in PROJECTIONS}
+        self.diagnostic_exporter.export(token, runtime)
+        self.draw()
+
     def diagnostic_runtime(self):
         playback = self.audio.playback
         with playback.condition:
@@ -1552,6 +1577,10 @@ class Launcher:
             return
         if self.mode == "update_notes":
             from .ui.release_notes import draw_launcher
+            draw_launcher(self)
+            return
+        if self.mode == 'diagnostic_export':
+            from .ui.diagnostic_export import draw_launcher
             draw_launcher(self)
             return
         if self.mode == 'plugin_manager':
@@ -1985,6 +2014,9 @@ class Launcher:
         if self.mode in ('debug_inputs','debug_audio','debug_volume') and now-self.debug_redraw >= .05:
             self.debug_redraw = now
             self.draw()
+        if self.mode == 'diagnostic_export':
+            _, revision = self.diagnostic_exporter.snapshot()
+            if revision != self.diagnostic_export_revision:self.draw()
         if self.mode == 'diagnostics':
             _, revision, _ = self.diagnostics.snapshot()
             if revision != self.diagnostic_revision:self.draw()

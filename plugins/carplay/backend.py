@@ -356,7 +356,9 @@ class CarplayHDMI:
             if not self.proc or self.proc.poll() is not None or time.monotonic()-self.last_bridge_message>5:
                 return dict(call_audio=False,siri=False,recording=False)
             voice = dict(self.voice)
-            if voice['call_audio'] and self.call_details:
+            phase = self.call_details.get('phase')
+            voice['call_audio'] = voice['call_audio'] or phase in ('active', 'held')
+            if self.call_details and (voice['call_audio'] or phase in ('incoming', 'dialing', 'alerting')):
                 voice['call'] = dict(self.call_details)
             return voice
 
@@ -490,7 +492,7 @@ class CarplayHDMI:
             fields=state.get('fields',{})
             if set(fields)==set(self.voice) and all(type(v) is bool for v in fields.values()):
                 with self.lock:
-                    if self.voice['call_audio'] and not fields['call_audio']:
+                    if self.voice['call_audio'] and not fields['call_audio'] and not self.call_details.get('phase'):
                         self.call_details = {}
                     self.voice = dict(fields)
         if state.get('state') == 'projection_call':

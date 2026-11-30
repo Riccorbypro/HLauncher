@@ -13,6 +13,8 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
 #include <pipewire/pipewire.h>
 #include <spa/param/audio/format-utils.h>
 #define RATE 48000
@@ -25,13 +27,33 @@ struct audio {
     struct spa_source *wake;
     float samples[CAPACITY*2];
     atomic_uint_fast64_t written, read, underrun_frames, underrun_events;
-    uint64_t last_callback_ns, max_callback_gap_ns;
+    atomic_uint_fast64_t last_callback_ns, max_callback_gap_ns;
     atomic_bool eof, active, stopping;
     atomic_int error;
     bool flushing;
     int ready_fd;
     int capture_fd;
+    int trace_fd;
+    struct sockaddr_in trace_address;
+    uint64_t trace_sequence, trace_dropped;
 };
+/* Main-loop telemetry only: the realtime callback never formats or sends logs. */
+static void trace_tick(void *arg, uint64_t expirations) {
+    (void)expirations;
+    struct audio *a=arg;
+    struct timespec now; clock_gettime(CLOCK_MONOTONIC,&now);
+    uint64_t r=atomic_load(&a->read), w=atomic_load(&a->written);
+    char message[1400];
+    int n=snprintf(message,sizeof(message),
+        "{\"state\":\"pipewire_ring_window\",\"source\":\"pipewire-native\",\"pid\":%d,\"sequence\":%llu,\"producer_dropped\":%llu,\"monotonic_ms\":%.3f,\"input_frames\":%llu,\"played_frames\":%llu,\"queued_frames\":%llu,\"underrun_frames\":%llu,\"underrun_events\":%llu,\"active\":%s,\"max_callback_gap_ms\":%.3f}",
+        getpid(),(unsigned long long)++a->trace_sequence,(unsigned long long)a->trace_dropped,
+        (double)now.tv_sec*1000+now.tv_nsec/1e6,(unsigned long long)w,(unsigned long long)r,
+        (unsigned long long)(w>=r?w-r:0),(unsigned long long)atomic_load(&a->underrun_frames),
+        (unsigned long long)atomic_load(&a->underrun_events),atomic_load(&a->active)?"true":"false",
+        atomic_load(&a->max_callback_gap_ns)/1000000.0);
+    if(n>0 && n<(int)sizeof(message) && sendto(a->trace_fd,message,n,MSG_DONTWAIT|MSG_NOSIGNAL,
+            (struct sockaddr*)&a->trace_address,sizeof(a->trace_address))!=n) a->trace_dropped++;
+}
 static void wake_main(struct audio *a) {
     pw_loop_signal_event(pw_main_loop_get_loop(a->loop), a->wake);
 }
@@ -172,6 +194,7 @@ int main(int argc,char **argv) {
     struct audio *a=calloc(1,sizeof(*a)); if(!a) return 1;
     a->ready_fd=-1;
     a->capture_fd=-1;
+    a->trace_fd=-1;
     if(argc==3 && !strcmp(argv[1],"--ready-fd")) a->ready_fd=atoi(argv[2]);
     if(argc==3 && !strcmp(argv[1],"--capture-file")) {
         a->capture_fd=open(argv[2],O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC,0600);
@@ -180,6 +203,21 @@ int main(int argc,char **argv) {
     if(!atomic_is_lock_free(&a->read) || !atomic_is_lock_free(&a->written)) return 1;
     pw_init(&argc,&argv); a->loop=pw_main_loop_new(NULL); if(!a->loop) return 1;
     struct pw_loop *loop=pw_main_loop_get_loop(a->loop);
+    const char *trace_port=getenv("HLAUNCHER_AUDIO_TRACE_PORT");
+    if(trace_port && a->capture_fd<0) {
+        char *end=NULL; long port=strtol(trace_port,&end,10);
+        if(end && *end=='\0' && port>=1024 && port<=65535) {
+            a->trace_fd=socket(AF_INET,SOCK_DGRAM|SOCK_NONBLOCK|SOCK_CLOEXEC,0);
+            if(a->trace_fd>=0) {
+                a->trace_address.sin_family=AF_INET;
+                a->trace_address.sin_port=htons((uint16_t)port);
+                a->trace_address.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
+                struct spa_source *timer=pw_loop_add_timer(loop,trace_tick,a);
+                struct timespec interval={0,100000000};
+                if(timer) pw_loop_update_timer(loop,timer,&interval,&interval,false);
+            }
+        }
+    }
     a->wake=pw_loop_add_event(loop,wake,a);
     pw_loop_add_signal(loop,SIGINT,stop,a); pw_loop_add_signal(loop,SIGTERM,stop,a);
     static const struct pw_stream_events events={PW_VERSION_STREAM_EVENTS,
@@ -209,5 +247,6 @@ int main(int argc,char **argv) {
         (unsigned long long)atomic_load(&a->underrun_frames),(unsigned long long)atomic_load(&a->underrun_events),
         a->max_callback_gap_ns/1000000.0);
     if(a->capture_fd>=0) close(a->capture_fd);
+    if(a->trace_fd>=0) close(a->trace_fd);
     pw_main_loop_destroy(a->loop); pw_deinit(); int result=atomic_load(&a->error); free(a); return result;
 }

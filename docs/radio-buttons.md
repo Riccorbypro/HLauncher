@@ -69,11 +69,18 @@ required by the stock Honda parser. This identifies the compatibility proxy; it
 does not change the Pi's Bluetooth device name. The distro binary is retained.
 The build script itself does not restart services.
 
-During CarPlay call audio, the Bluetooth HFP `AT+CLCC` query returns the active
-call with caller details when the adapter provides them. When both the name and
-number are unavailable, the optional name field carries **CarPlay Call**. The
-radio decides which fields to display. The query returns an empty list when the
-call ends. Dial and redial remain unsupported. The standalone microphone probe
+CarPlay, dongle Android Auto and direct USB Android Auto forward available
+caller identity through Bluetooth HFP. `AT+CLCC` returns the call during ringing,
+outgoing setup and active/held states, including direction, number type and the
+conference flag when supplied. `AT+CLIP=1` enables caller-ID notifications;
+ringing repeats every two seconds and late caller details are sent immediately.
+The query returns an empty list when the call ends or its lease expires.
+
+Names are included in optional HFP fields when supplied. The inspected Civic
+firmware's `+CLIP` and `+CLCC` parsers ignore the optional name fields, so this
+alone cannot guarantee a contact name on its factory screen. Phonebook support
+is a separate integration. Neither a name nor a number is fabricated when the
+phone or dongle omits caller identity. Dial and redial remain unsupported. The standalone microphone probe
 cannot share the RFCOMM dispatcher with this control worker.
 
 ## In-car check

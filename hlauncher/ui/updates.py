@@ -63,7 +63,7 @@ def draw_launcher(launcher):
         if incompatible:
             text = f'{len(incompatible)} incompatible: ' + ', '.join(incompatible)
             for i,line in enumerate(wrap_status(text,page.draw,font(18),672)[:2]):
-                page.text((24,292+i*24),line,18,fill='#efbd82')
+                page.text((24,292+i*24),line,18,fill='#b8bbc2')
         page.button((24,368,352,424),'Back',launcher.updates_page,secondary=True,size=22)
         primary(page, (368,368,696,424), 'Restart and install', launcher.confirm_update)
         page.text((24,448),'HLauncher restarts to finish the update',16)
@@ -117,11 +117,11 @@ def draw_launcher(launcher):
     present(launcher, page)
 
 
-def list_page(launcher, title, rows, footer=''):
+def list_page(launcher, title, rows):
     from .scroll_list import draw
     page = page_for(launcher, title, launcher.updates_page)
     draw(launcher, page, rows, top=128, bottom=424, key=launcher.mode, height=56, step=64, size=24)
-    page.notice(launcher.banner or footer)
+    page.notice(launcher.banner)
     present(launcher, page)
 
 
@@ -132,7 +132,7 @@ def preferences(launcher):
             Row('Development builds', launcher.toggle_beta_updates, toggle=prefs['include_beta_updates'])]
     if prefs['include_beta_updates']:
         rows.append(Row('Development branch', launcher.development_branches_page, value=prefs['development_branch']))
-    list_page(launcher, 'Update settings', rows, 'Startup checks only notify you · installation is always manual')
+    list_page(launcher, 'Update settings', rows)
 
 
 def options(launcher, info):
@@ -144,9 +144,9 @@ def options(launcher, info):
         rows.append(Row(label, lambda:launcher.install_update(stable), value=stable))
     previous = info.get('previous')
     if previous:
-        rows.append(Row('Restore previous version', lambda:launcher.update_request('rollback'), value=previous))
+        rows.append(Row('Restore and restart', lambda:launcher.update_request('rollback'), value=previous))
     rows.append(Row('Install update file', launcher.recovery_page))
-    list_page(launcher, 'Update recovery', rows, 'Installing or restoring restarts HLauncher · settings are kept')
+    list_page(launcher, 'Update recovery', rows)
 
 
 def branches(launcher, info):
@@ -163,10 +163,9 @@ def branches(launcher, info):
             commit=str(item.get('commit', ''))[:8]
             label=('Selected · ' if name == launcher.prefs.data['development_branch'] else '')+name
             rows.append(Row(label,lambda name=name:launcher.select_development_branch(name),value=commit))
-    footer=('Select a GitHub branch to test its source' if source else 'Select a branch to check its latest signed build') if len(rows)>1 else 'Check for branches or builds first'
     rows.append(Row('Check for builds',lambda:launcher.update_request('check')))
-    if settings_menu(launcher,'Development branch',launcher.update_settings_page,row_items(rows),footer=footer):return
+    if settings_menu(launcher,'Development branch',launcher.update_settings_page,row_items(rows)):return
     page=page_for(launcher,'Development branch',launcher.update_settings_page)
     draw(launcher,page,rows,bottom=422,key='development-branches',size=22)
-    page.notice(launcher.banner or footer)
+    page.notice(launcher.banner)
     present(launcher,page)

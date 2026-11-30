@@ -110,7 +110,7 @@ class Engine:
                             self.call = event['call']
                             if self.call.get('phase') == 'active' and previous.get('phase') == 'incoming':
                                 self.call['incoming'] = True
-                            elif self.call.get('phase') == 'active' and previous.get('incoming') is True:
+                            elif self.call.get('phase') in ('active', 'held') and previous.get('incoming') is True:
                                 self.call['incoming'] = True
                         if event.get('state') == 'telephony_audio':
                             self.call_stream = event.get('active') is True

@@ -123,6 +123,44 @@ class ProjectionVoiceTests(unittest.TestCase):
             voice.tick('android-auto')
             self.assertEqual(model.update(read_voice(path)), ['+CIEV:2,1', '+CIEV:3,0'])
 
+    def test_caller_id_subscription_late_identity_ring_cadence_and_teardown(self):
+        model = HfpProjection()
+        model.update({}, now=0)
+        fields = dict(call_audio=False, call=dict(phase='incoming', incoming=True))
+        self.assertEqual(model.update(fields, now=1), ['+CIEV:3,1', 'RING'])
+        fields['call'].update(name='Jo"\r\n Smith', number='+1 (555) 0100')
+        self.assertEqual(model.update(fields, now=1.1), [])  # Radio has not enabled CLIP.
+        model.configure(b'AT+CLIP=1\r')
+        clip = '+CLIP: "+15550100",145,,,"Jo Smith"'
+        self.assertEqual(model.update(fields, now=1.2), [clip])
+        self.assertEqual(model.update(fields, now=2), [])
+        self.assertEqual(model.update(fields, now=3), ['RING', clip])
+        model.configure(b'AT+CLIP=0')
+        self.assertEqual(model.update(fields, now=5), ['RING'])
+        self.assertEqual(model.update({}, now=5.1), ['+CIEV:3,0'])
+        self.assertEqual(model.update({}, now=10), [])
+
+    def test_dialing_and_alerting_caller_details_survive_the_lease(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'voice.json'
+            voice = ProjectionVoice(path=path)
+            radio = HfpProjection()
+            radio.update({})
+            for phase, setup, status in (('dialing', 2, 2), ('alerting', 3, 3)):
+                voice.update('carplay', dict(call_audio=False, siri=False, recording=False,
+                                            call=dict(phase=phase, number='5550100', name='Test Caller')))
+                voice.tick('carplay', force=True)
+                fields = read_voice(path)
+                self.assertEqual(radio.update(fields), ['+CIEV:3,' + str(setup)])
+                self.assertIn(f'1,0,{status},0,0,"5550100",129,"Test Caller"', hfp_request(b'AT+CLCC', fields)[0][0])
+            voice.sources['carplay']['at'] -= 10
+            voice.tick('carplay', force=True)
+            self.assertEqual(radio.update(read_voice(path)), ['+CIEV:3,0'])
+
+    def test_conference_flag_reaches_hfp_without_fabricating_extra_calls(self):
+        fields = dict(call_audio=True, call=dict(phase='active', multiparty=True, number='5550100'))
+        self.assertIn('1,0,0,0,1,"5550100"', hfp_request(b'AT+CLCC', fields)[0][0])
+
     def test_real_audio_leases_expire_and_dead_launchers_are_ignored(self):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/'voice.json';events=[]
