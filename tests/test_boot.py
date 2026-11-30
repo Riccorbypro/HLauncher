@@ -54,6 +54,69 @@ class Boot(unittest.TestCase):
         device['Connected']=False;self.assertTrue(p.ready('radio',controller,device))
         p.begin();self.assertTrue(p.ready('new-radio',controller,device))
 
+    def test_link_without_hondalink_gets_three_spaced_followup_attempts(self):
+        now = [0]
+        policy = reconnect.ReconnectPolicy(lambda: now[0])
+        controller = {'Powered': True, 'UUIDs': reconnect.REQUIRED}
+        device = {'Paired': True, 'Connected': True}
+        self.assertFalse(policy.ready('radio', controller, device, False))
+        for before, due in ((7.99, 8), (15.99, 16), (31.99, 32)):
+            now[0] = before
+            self.assertFalse(policy.ready('radio', controller, device, False))
+            now[0] = due
+            self.assertTrue(policy.ready('radio', controller, device, False))
+            attempt = policy.begin()
+            self.assertFalse(policy.ready('radio', controller, device, False))
+            policy.complete(True, attempt)
+        now[0] = 120
+        self.assertFalse(policy.ready('radio', controller, device, False))
+        device['Connected'] = False
+        self.assertTrue(policy.ready('radio', controller, device, False))
+
+    def test_open_hondalink_stops_retries_for_the_current_link(self):
+        now = [0]
+        policy = reconnect.ReconnectPolicy(lambda: now[0])
+        controller = {'Powered': True, 'UUIDs': reconnect.REQUIRED}
+        device = {'Paired': True, 'Connected': True}
+        self.assertFalse(policy.ready('radio', controller, device, None))
+        now[0] = 9
+        self.assertFalse(policy.ready('radio', controller, device, None))
+        self.assertFalse(policy.ready('radio', controller, device, True))
+        now[0] = 30
+        self.assertFalse(policy.ready('radio', controller, device, False))
+        self.assertFalse(policy.ready('radio', controller, dict(device, Connected=False, Blocked=True)))
+        self.assertTrue(policy.ready('radio', controller, dict(device, Connected=False)))
+
+    def test_stale_or_malformed_hondalink_status_does_not_trigger_a_retry(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'connection.json'
+            self.assertIsNone(reconnect.hondalink_connected(path, 10))
+            cases = (
+                ('{"connected": false, "monotonic": 8}', False),
+                ('{"connected": true, "monotonic": 9}', True),
+                ('{"connected": false, "monotonic": 4}', None),
+                ('{"connected": false, "monotonic": 11}', None),
+                ('{"connected": "false", "monotonic": 9}', None),
+                ('{"connected": false, "monotonic": "8"}', None),
+                ('{', None),
+            )
+            for content, expected in cases:
+                with self.subTest(content=content):
+                    path.write_text(content)
+                    self.assertIs(reconnect.hondalink_connected(path, 10), expected)
+
+    def test_old_reply_cannot_complete_a_new_connection_attempt(self):
+        policy = reconnect.ReconnectPolicy(lambda: 0)
+        controller = {'Powered': True, 'UUIDs': reconnect.REQUIRED}
+        device = {'Paired': True}
+        self.assertTrue(policy.ready('radio-a', controller, device))
+        previous = policy.begin()
+        self.assertTrue(policy.ready('radio-b', controller, device))
+        current = policy.begin()
+        policy.complete(True, previous)
+        self.assertIs(policy.attempt, current)
+
+
     def test_preferences_do_not_load_the_graphics_stack(self):
         result=subprocess.run([sys.executable,'-c',
             'from hlauncher.config import Preferences; import sys; '

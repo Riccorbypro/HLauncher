@@ -200,6 +200,12 @@ class Engine:
             except (OSError, ValueError):
                 return
 
+    def scan_usb(self):
+        try:
+            self.inputs.put_nowait(dict(type='usb.scan'))
+        except queue.Full:
+            pass
+
     def touch(self,message):
         for event in self.router.feed(message):
             try:self.inputs.put_nowait(event)
@@ -292,6 +298,8 @@ def main():
                             engine=Engine(client, night_mode=engine.night_mode, vehicle=engine.vehicle, gps=engine.gps)
                             if active:engine.visible.set()
                         engine.start();started=True
+                    elif active:
+                        engine.scan_usb()
                 elif kind=='host.deactivate':
                     active=False;engine.visible.clear();engine.touch({'contacts':[]})
                 elif kind=='projection.appearance':

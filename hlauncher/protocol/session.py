@@ -6,9 +6,10 @@ import time
 from pathlib import Path
 from hlauncher.config import serial_number
 from .auth import AccessoryProof
-from .vehicle_can import VehicleSubscription, HONDALINK, GENERAL, SCOPES
+from .vehicle_can import VehicleSubscription, CARHOME, HONDALINK, GENERAL, SCOPES
 
 DISPLAY_URL = b'com.honda.hondalink.connect://'
+CRZ_LAUNCHER = "jp.co.honda.rd.dispaudio.app.Launcher"
 
 
 def packet(payload):
@@ -69,6 +70,9 @@ class StartProbe:
         self.phone_transaction = 0x8200
         self.honda_name_retry = set()
         self.start_ack_pending = {}
+        self.carhome_honda_session = None
+        self.carhome_start_ack = None
+        self.carhome_open_requested = False
         self.app_started_sessions = set()
         self.app_metadata_sent = {}
         self.metadata_transition_replied = set()
@@ -177,6 +181,9 @@ class StartProbe:
                 self.phone_transaction = 0x8200
                 self.honda_name_retry = set()
                 self.start_ack_pending = {}
+                self.carhome_start_ack = None
+                self.carhome_open_requested = False
+                self.carhome_honda_session = None
                 self.app_started_sessions = set()
                 self.app_metadata_sent = {}
                 self.metadata_transition_replied = set()
@@ -334,8 +341,12 @@ class StartProbe:
                         pass
                     if app_id is not None:
                         status = 2
+                        # The CR-Z uses a different wire ID for the same local launcher.
+                        launch_id = app_id
+                        if app_id == CRZ_LAUNCHER:
+                            launch_id = "com.honda.hondalink.launcher"
                         if (
-                            app_id
+                            launch_id
                             in (
                                 "com.honda.hondalink.launcher",
                                 "com.honda.hondalink.connect",
@@ -343,7 +354,7 @@ class StartProbe:
                             and self.launch_app is not None
                         ):
                             try:
-                                if self.launch_app(app_id):
+                                if self.launch_app(launch_id):
                                     status = 0
                                     self.active_app = app_id
                             except Exception as exc:
@@ -473,6 +484,12 @@ class StartProbe:
                             replies,
                             "honda_authentication_request_sent",
                         )
+                    elif status == 0 and name == CARHOME and self.active_app == CRZ_LAUNCHER:
+                        self.reset_app_exchange()
+                        self.display_test = None
+                        self.carhome_honda_session = sid
+                        self.honda_stage[sid] = "auth_requested"
+                        self.send_honda(sid, 0, b"\0", events, replies, "iap_carhome_auth_begin_sent")
                     self.open_next_session(events, replies)
                 else:
                     events.append(
@@ -487,26 +504,52 @@ class StartProbe:
                         ready_sid = self.start_ack_pending.pop(txn)
                         if status == 0:
                             self.start_local_app(ready_sid, events, replies)
+                    bootstrap = self.carhome_start_ack
+                    if command == 0x43 and bootstrap is not None and txn == bootstrap[0]:
+                        self.carhome_start_ack = None
+                        if status == 0 and bootstrap[1] in self.sessions:
+                            self.open_carhome(events, replies)
 
             elif len(p) >= 6 and p[:2] == b"\0\x42" and self.authenticated:
                 sid = int.from_bytes(p[4:6], "big")
                 data = p[6:]
-                events.append(
-                    {
-                        "state": "iap_honda_data",
-                        "session": sid,
-                        "protocol": self.sessions.get(sid),
-                        "hex": data.hex(),
-                    }
-                )
+                protocol = self.sessions.get(sid)
+                carhome = protocol is not None and protocol[1] == CARHOME
                 replies.append(packet(b"\0\x02" + p[2:4] + bytes.fromhex("0042")))
+                if carhome:
+                    events.append(dict(state="iap_carhome_data", session=sid, hex=data.hex()))
+                    if sid != self.carhome_honda_session:
+                        continue
+                else:
+                    events.append(dict(state="iap_honda_data", session=sid, protocol=protocol, hex=data.hex()))
+                    if self.carhome_honda_session is not None:
+                        # Acknowledge the bootstrap channel without running a second app exchange.
+                        continue
                 if sid in self.sessions:
                     decoder = self.honda_decoders.setdefault(sid, HondaFrames())
                     for inner in decoder.feed(data):
-                        events.append(dict(inner, session=sid, protocol=self.sessions.get(sid)))
+                        unverified_carhome = carhome and sid not in self.vehicle_auth_sessions
+                        record = dict(inner, session=sid, protocol=protocol)
+                        if unverified_carhome:
+                            record["state"] = "iap_carhome_" + inner["state"].removeprefix("honda_")
+                        elif carhome:
+                            record["logical_protocol"] = GENERAL
+                        events.append(record)
                         if inner.get("state") == "honda_frame":
                             mid = inner["message"]
                             body = bytes.fromhex(inner["payload"])
+                            start_reply = mid == 1 and body in (b"\0\x10\0\0\0\0", b"\0\x10\0\1\0\0")
+                            if unverified_carhome:
+                                # Bootstrap only. Touch and telemetry require this session's B1 success.
+                                if self.honda_stage.get(sid) == "auth_requested":
+                                    if not start_reply:
+                                        continue
+                                elif sid not in self.app_started_sessions or mid not in (1, 3, 9, 0x62, 0xB1, 0xB3):
+                                    continue
+                            if carhome and mid == 0xB1 and body != b"\0":
+                                if (len(body) != 13 or body[0] != 1 or body[1] not in (0, 1)
+                                        or (body[1] == 1 and sid not in self.vehicle_identities)):
+                                    continue
                             test = self.display_test
                             if (mid == 0xC1 and len(body) == 3 and body[0] == 1 and test
                                     and sid == test['session'] and body[1] == test['sequence']):
@@ -528,7 +571,7 @@ class StartProbe:
                                     self.send_display_status(sid, 0x60, events, replies)
                                     self.display_result(events, 'External screen refresh reported')
                                     self.display_test = None
-                            if self.sessions[sid][1] in (GENERAL, HONDALINK):
+                            if self.honda_application_channel(sid):
                                 self.vehicle_subscription.observe(sid, mid, body, events, self.send_honda, replies)
                             # Stock Communication.exe: b9970 ->12bf44 ->1651c4.
                             # This reports the radio's mode; it is not a button or enable request.
@@ -536,12 +579,7 @@ class StartProbe:
                                 events.append(dict(state="honda_steering_mode",session=sid,mode=body[3]))
                             if (
                                 self.honda_stage.get(sid) == "auth_requested"
-                                and mid == 1
-                                and body
-                                in [
-                                    bytes.fromhex("001000000000"),
-                                    bytes.fromhex("001000010000"),
-                                ]
+                                and start_reply
                             ):
                                 self.honda_stage[sid] = "session_start_notified"
                                 self.send_honda(
@@ -550,12 +588,16 @@ class StartProbe:
                                     bytes.fromhex("0101"),
                                     events,
                                     replies,
-                                    "honda_session_start_notification_sent",
+                                    ("iap_carhome_session_start_notification_sent" if carhome
+                                     else "honda_session_start_notification_sent"),
                                 )
                                 if (
-                                    self.sessions[sid][1]
-                                    == "jp.co.honda.rd.dispaudio.app.generals"
+                                    not self.carhome_open_requested
+                                    and self.active_app == CRZ_LAUNCHER
+                                    and self.sessions[sid][1] == HONDALINK
                                 ):
+                                    self.carhome_start_ack = (self.phone_transaction, sid)
+                                if carhome or protocol[1] == GENERAL:
                                     self.start_ack_pending[self.phone_transaction] = sid
                                 if (
                                     self.sessions[sid][1]
@@ -719,7 +761,7 @@ class StartProbe:
                                         ),
                                     }
                                 )
-                                if self.sessions[sid][1] in (GENERAL, HONDALINK):
+                                if self.honda_application_channel(sid):
                                     authorized = bool(body[1])
                                     if authorized:
                                         capable = bool(body[10] & 8)
@@ -747,6 +789,9 @@ class StartProbe:
                                 # Honda app disconnect is distinct from iAP EndDataSession40.
                                 # Retain underlying transports, invalidate application handshake on retry.
                                 self.app_restart_needed = True
+                                if carhome:
+                                    self.honda_stage.pop(sid, None)
+                                    self.app_started_sessions.discard(sid)
                                 if self.display_test:
                                     self.display_result(events, 'Session closed')
                                     self.display_test = None
@@ -925,7 +970,17 @@ class StartProbe:
             self.pending_auth[0].cancel()
             self.pending_auth = None
 
+    def honda_application_channel(self, sid):
+        name = self.sessions.get(sid, (None, None))[1]
+        if self.carhome_honda_session is not None:
+            return sid == self.carhome_honda_session and name == CARHOME
+        return name in (GENERAL, HONDALINK)
+
     def close_session(self, sid):
+        if sid == self.carhome_honda_session:
+            self.carhome_honda_session = None
+            self.carhome_open_requested = False
+            self.app_restart_needed = True
         self.vehicle_subscription.clear(sid)
         self.vehicle_auth_sessions.pop(sid, None)
         self.vehicle_identities.pop(sid, None)
@@ -935,6 +990,8 @@ class StartProbe:
         for mapping in (self.honda_decoders,self.honda_stage,self.app_metadata_sent):mapping.pop(sid,None)
         for values in (self.honda_name_retry,self.app_started_sessions,self.metadata_transition_replied,self.ready_announced):values.discard(sid)
         self.start_ack_pending={txn:value for txn,value in self.start_ack_pending.items() if value!=sid}
+        if self.carhome_start_ack is not None and self.carhome_start_ack[1] == sid:
+            self.carhome_start_ack = None
         self.session_pending={txn:value for txn,value in self.session_pending.items() if value[0]!=sid}
         self.session_start_requested=False
 
@@ -949,7 +1006,7 @@ class StartProbe:
         # One owner per app connection; a bootstrap channel cannot borrow auth.
         for sid, auth in self.vehicle_auth_sessions.items():
             name = self.sessions.get(sid, (None, None))[1]
-            if name not in (GENERAL, HONDALINK) or self.honda_stage.get(sid) != 'session_start_notified':
+            if not self.honda_application_channel(sid) or self.honda_stage.get(sid) != 'session_start_notified':
                 continue
             if not auth.get('can_capable') or sid not in self.vehicle_subscription.keys:
                 continue
@@ -962,7 +1019,7 @@ class StartProbe:
                                protocol=name, authorization_session=sid, **auth))
             self.vehicle_subscription.request(sid, self.send_honda, events, replies, now=now,
                                               protocol=name, scope=scope, refresh=manual)
-            if manual:
+            if manual and name != CARHOME:
                 self.vehicle_refresh_seen = refresh
             return
 
@@ -1002,7 +1059,7 @@ class StartProbe:
     def request_display_test(self, action):
         events, replies = [], []
         sessions = [sid for sid in self.vehicle_auth_sessions
-                    if self.sessions.get(sid, (None, None))[1] in (GENERAL, HONDALINK)
+                    if self.honda_application_channel(sid)
                     and self.honda_stage.get(sid) == 'session_start_notified']
         if not self.authenticated or not self.active_app or not sessions:
             return [dict(state='honda_display_test_result', action=action,
@@ -1090,22 +1147,30 @@ class StartProbe:
             }
         )
 
+    def reset_app_exchange(self):
+        self.vehicle_subscription.clear()
+        self.vehicle_auth_sessions.clear()
+        self.vehicle_identities.clear()
+        self.vehicle_session = None
+        self.honda_stage.clear()
+        self.honda_decoders.clear()
+        self.honda_name_retry.clear()
+        self.start_ack_pending.clear()
+        self.carhome_start_ack = None
+        self.app_started_sessions.clear()
+        self.app_metadata_sent.clear()
+        self.metadata_transition_replied.clear()
+        self.ready_announced.clear()
+
     def start_app_sessions(self, events, replies):
         if self.app_restart_needed:
-            self.vehicle_subscription.clear()
-            self.vehicle_auth_sessions.clear()
-            self.vehicle_identities.clear()
-            self.vehicle_session = None
-            # A successful real launch is required before this method is entered.
-            self.honda_stage.clear()
-            self.honda_decoders.clear()
-            self.honda_name_retry.clear()
-            self.start_ack_pending.clear()
-            self.app_started_sessions.clear()
-            self.app_metadata_sent.clear()
-            self.metadata_transition_replied.clear()
-            self.ready_announced.clear()
+            self.reset_app_exchange()
             self.app_restart_needed = False
+            if self.carhome_honda_session in self.sessions:
+                sid = self.carhome_honda_session
+                self.honda_stage[sid] = "auth_requested"
+                self.send_honda(sid, 0, b"\0", events, replies, "iap_carhome_auth_begin_sent")
+                return
             # B3 did not close EA transports. Avoid duplicate3F openings; restart Honda
             # exchange on the sessions the accessory has already acknowledged.
             for sid, (_, name) in self.sessions.items():
@@ -1140,6 +1205,24 @@ class StartProbe:
         events.append(
             {"state": "app_channels_start_after_launch", "app_id": self.active_app}
         )
+        self.open_next_session(events, replies)
+
+    def open_carhome(self, events, replies):
+        if self.active_app != CRZ_LAUNCHER or self.carhome_open_requested:
+            return
+        protocols = [
+            (token[2], token[3:].split(b"\0", 1)[0])
+            for token in self.tokens if token[:2] == b"\0\4" and len(token) > 3
+        ]
+        protocol_name = CARHOME.encode("ascii")
+        indexes = [index for index, name in protocols if name == protocol_name]
+        if len(indexes) != 1 or indexes[0] == 0:
+            return
+        index = indexes[0]
+        if any(other == index and name != protocol_name for other, name in protocols):
+            return
+        self.carhome_open_requested = True
+        self.session_queue.append((index, CARHOME))
         self.open_next_session(events, replies)
 
     def open_next_session(self, events, replies):

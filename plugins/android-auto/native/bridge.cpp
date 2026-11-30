@@ -375,6 +375,7 @@ int main(int argc,char** argv){
         auto raw=QJsonDocument(ack).toJson(QJsonDocument::Compact);out.send(2,reinterpret_cast<const uint8_t*>(raw.constData()),raw.size());
       });
       if(obj["type"].toString()=="touch")io.post([input,obj]{input->touch(obj);});
+      if(obj["type"].toString()=="usb.scan")hub->scanConnectedDevices();
       if (obj["type"].toString() == "microphone.pcm") {
         const auto encoded = obj["pcm"].toString().toLatin1();
         if (encoded.size() <= 5500) {

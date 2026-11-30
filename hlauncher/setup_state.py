@@ -81,7 +81,7 @@ class SetupState:
     def looks_like_radio(properties):
         name = str(properties.get('Alias', properties.get('Name', ''))).lower().replace(' ', '')
         uuids = {str(x).lower() for x in properties.get('UUIDs', [])}
-        return ('handsfreelink' in name or 'hondalink' in name or
+        return ('handsfreelink' in name or 'hondalink' in name or name == 'hondahft' or
                 {'0000110b-0000-1000-8000-00805f9b34fb',
                  '0000111e-0000-1000-8000-00805f9b34fb'} <= uuids)
 

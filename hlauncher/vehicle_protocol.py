@@ -59,7 +59,8 @@ class VehicleTraffic:
                           and self.subscription.get('session') == event.get('session'))
             self.subscription.update({k:v for k,v in event.items()
                                       if k in ('session','status','result_code','reason','can_ids','cycle','protocol',
-                                               'transaction','transport_status','phase','can_classes','interval_seconds','api_count','settings_count')})
+                                               'transaction','transport_status','phase','can_classes','interval_seconds','api_count','settings_count',
+                                               'carhome_profile')})
             if state == 'honda_can_subscription_queued':
                 if event.get('part',1)==1 and not same_scope:
                     if not set(GPS_IDS).issubset(event.get('can_ids', ())):
@@ -71,6 +72,8 @@ class VehicleTraffic:
                         self.signals.records[ILLUMINATION_ID] = illumination
                 self.subscription['scope']=event.get('scope','diagnostics')
                 self.subscription['status'] = 'Awaiting transport ACK'
+            elif state == 'honda_can_subscription_response':
+                self.subscription['settings_status'] = event.get('status')
             elif state == 'honda_can_subscription_transport_ack' and event.get('status')=='pending':
                 self.subscription['status'] = ('Awaiting settings reply' if event.get('transport_status')=='acknowledged'
                                                else 'Transport rejected')
@@ -83,7 +86,8 @@ class VehicleTraffic:
             normal = event.get('data_type', 0) == 0
             self.subscription.update(session=event['session'])
             if normal and event['records']:
-                self.subscription.update(status='Receiving',last_error='')
+                self.subscription.update(status='Receiving', last_error='',
+                                         settings_status=event.get('settings_status', self.subscription.get('settings_status')))
                 self.signals.update(event['records'],event.get('monotonic',time.monotonic()),event['session'])
                 if any(record['can_id'] in GPS_IDS for record in event['records']):
                     fix = decode_gps_pair(event['records'])
@@ -145,7 +149,8 @@ class VehicleTraffic:
             return []
         protocol = event.get('protocol')
         name = protocol[1] if isinstance(protocol, (list, tuple)) and len(protocol) == 2 else None
-        fields = radio_status(raw) if message == 0x61 and name == 'jp.co.honda.rd.dispaudio.app.generals' else None
+        logical_name = event.get('logical_protocol', name)
+        fields = radio_status(raw) if message == 0x61 and logical_name == 'jp.co.honda.rd.dispaudio.app.generals' else None
         if fields:
             self.status = dict(session=key[0], at=event.get('monotonic', time.monotonic()), **fields)
         preview = raw[:256]

@@ -1,6 +1,8 @@
+diff --git a/include/aasdk/Common/Log.hpp b/include/aasdk/Common/Log.hpp
+index e8bb6f9..0c7fc85 100644
 --- a/include/aasdk/Common/Log.hpp
 +++ b/include/aasdk/Common/Log.hpp
-@@ -137,4 +137,50 @@
+@@ -137,4 +137,50 @@ namespace aasdk { namespace common { namespace log_detail {
  // Fallback to boost logging
  #include <boost/log/trivial.hpp>
  #define AASDK_LOG(severity) BOOST_LOG_TRIVIAL(severity) << "[AASDK] "
@@ -9,7 +11,7 @@
 +
 +// Basic categories
 +#define AASDK_LOG_TRANSPORT(severity, message) AASDK_LOG_CATEGORY(TRANSPORT, severity, message)
-+#define AASDK_LOG_CHANNEL(severity, message) AASDK_LOG_CATEGORY(CHANNEL, severity, message) 
++#define AASDK_LOG_CHANNEL(severity, message) AASDK_LOG_CATEGORY(CHANNEL, severity, message)
 +#define AASDK_LOG_USB(severity, message) AASDK_LOG_CATEGORY(USB, severity, message)
 +#define AASDK_LOG_TCP(severity, message) AASDK_LOG_CATEGORY(TCP, severity, message)
 +#define AASDK_LOG_MESSENGER(severity, message) AASDK_LOG_CATEGORY(MESSENGER, severity, message)
@@ -51,23 +53,40 @@
 +#define AASDK_LOG_VIDEO_CHANNEL(severity, message) AASDK_LOG_CATEGORY(VIDEO_CHANNEL, severity, message)
 +
  #endif
---- a/src/USB/USBHub.cpp
-+++ b/src/USB/USBHub.cpp
-@@ -97,6 +97,11 @@
-         return;
-       }
+diff --git a/include/aasdk/USB/USBHub.hpp b/include/aasdk/USB/USBHub.hpp
+index 1608aa2..c369bd5 100644
+--- a/include/aasdk/USB/USBHub.hpp
++++ b/include/aasdk/USB/USBHub.hpp
+@@ -19,6 +19,7 @@
  
-+      // The Carlinkit adapter is not an Android phone. Never probe it with AOA.
-+      if (deviceDescriptor.idVendor == 0x1314) {
-+        return;
-+      }
+ #include <boost/asio.hpp>
+ #include <list>
++#include <set>
+ #include <aasdk/USB/IUSBHub.hpp>
+ #include <aasdk/USB/IAccessoryModeQueryChainFactory.hpp>
+ 
+@@ -37,6 +38,8 @@ namespace aasdk {
+ 
+       void cancel() override;
+ 
++      void scanConnectedDevices();
 +
-       DeviceHandle handle;
-       auto openResult = usbWrapper_.open(device, handle);
+     private:
+       typedef std::list<IAccessoryModeQueryChain::Pointer> QueryChainQueue;
+       using std::enable_shared_from_this<USBHub>::shared_from_this;
+@@ -55,6 +58,7 @@ namespace aasdk {
+       Pointer self_;
+       HotplugCallbackHandle hotplugHandle_;
+       QueryChainQueue queryChainQueue_;
++      std::set<libusb_device *> queryingDevices_;
  
+       static constexpr uint16_t cGoogleVendorId = 0x18D1;
+       static constexpr uint16_t cAOAPId = 0x2D00;
+diff --git a/src/USB/ConnectedAccessoriesEnumerator.cpp b/src/USB/ConnectedAccessoriesEnumerator.cpp
+index 2a441a6..9c01fd9 100644
 --- a/src/USB/ConnectedAccessoriesEnumerator.cpp
 +++ b/src/USB/ConnectedAccessoriesEnumerator.cpp
-@@ -89,6 +89,13 @@
+@@ -88,6 +88,13 @@ namespace aasdk {
        DeviceHandle handle;
  
        while (actualDeviceIter_ != deviceListHandle_->end()) {
@@ -80,4 +99,88 @@
 +
          auto openResult = usbWrapper_.open(*actualDeviceIter_, handle);
          ++actualDeviceIter_;
+ 
+diff --git a/src/USB/USBHub.cpp b/src/USB/USBHub.cpp
+index 71c68a2..fbd8db4 100644
+--- a/src/USB/USBHub.cpp
++++ b/src/USB/USBHub.cpp
+@@ -42,11 +42,27 @@ namespace aasdk {
+         if (self_ == nullptr) {
+           self_ = this->shared_from_this();
+           hotplugHandle_ = usbWrapper_.hotplugRegisterCallback(LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED,
+-                                                               LIBUSB_HOTPLUG_ENUMERATE, LIBUSB_HOTPLUG_MATCH_ANY,
++                                                               static_cast<libusb_hotplug_flag>(LIBUSB_HOTPLUG_NO_FLAGS), LIBUSB_HOTPLUG_MATCH_ANY,
+                                                                LIBUSB_HOTPLUG_MATCH_ANY,
+                                                                LIBUSB_HOTPLUG_MATCH_ANY,
+                                                                reinterpret_cast<libusb_hotplug_callback_fn>(&USBHub::hotplugEventsHandler),
+                                                                reinterpret_cast<void *>(this));
++          this->scanConnectedDevices();
++        }
++      });
++    }
++
++    void USBHub::scanConnectedDevices() {
++      strand_.dispatch([this, self = this->shared_from_this()] {
++        if (hotplugPromise_ == nullptr) {
++          return;
++        }
++        // Subscribe first so a phone that re-enumerates in accessory mode is seen.
++        DeviceListHandle devices;
++        if (usbWrapper_.getDeviceList(devices) >= 0) {
++          for (auto *device : *devices) {
++            this->handleDevice(device);
++          }
+         }
+       });
+     }
+@@ -72,7 +88,8 @@ namespace aasdk {
+                                      void *userData) {
+       if (event == LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED) {
+         auto self = reinterpret_cast<USBHub *>(userData)->shared_from_this();
+-        self->strand_.dispatch(std::bind(&USBHub::handleDevice, self, device));
++        auto deviceRef = std::shared_ptr<libusb_device>(libusb_ref_device(device), libusb_unref_device);
++        self->strand_.dispatch([self, deviceRef] { self->handleDevice(deviceRef.get()); });
+       }
+ 
+       return 0;
+@@ -84,12 +101,18 @@ namespace aasdk {
+     }
+ 
+     void USBHub::handleDevice(libusb_device *device) {
+-      if (hotplugPromise_ == nullptr) {
++      if (hotplugPromise_ == nullptr || queryingDevices_.count(device) != 0) {
+         return;
+       }
+ 
+       libusb_device_descriptor deviceDescriptor;
+-      if (usbWrapper_.getDeviceDescriptor(device, deviceDescriptor) != 0) {
++      if (usbWrapper_.getDeviceDescriptor(device, deviceDescriptor) != 0 ||
++          deviceDescriptor.bDeviceClass == LIBUSB_CLASS_HUB) {
++        return;
++      }
++
++      // The Carlinkit adapter is not an Android phone. Never probe it with AOA.
++      if (deviceDescriptor.idVendor == 0x1314) {
+         return;
+       }
+ 
+@@ -109,14 +132,16 @@ namespace aasdk {
+         //////////
+ 
+         queryChainQueue_.emplace_back(queryChainFactory_.create());
++        queryingDevices_.insert(device);
+ 
+         auto queueElementIter = std::prev(queryChainQueue_.end());
+         auto queryChainPromise = IAccessoryModeQueryChain::Promise::defer(strand_);
+-        queryChainPromise->then([this, self = this->shared_from_this(), queueElementIter](DeviceHandle handle) mutable {
++        queryChainPromise->then([this, self = this->shared_from_this(), queueElementIter, device](DeviceHandle) {
++                                  queryingDevices_.erase(device);
+                                   queryChainQueue_.erase(queueElementIter);
+                                 },
+-                                [this, self = this->shared_from_this(), queueElementIter](
+-                                    const error::Error &e) mutable {
++                                [this, self = this->shared_from_this(), queueElementIter, device](const error::Error &) {
++                                  queryingDevices_.erase(device);
+                                   queryChainQueue_.erase(queueElementIter);
+                                 });
  

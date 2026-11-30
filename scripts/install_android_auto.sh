@@ -39,8 +39,12 @@ cmake -S "$prefix/src/aasdk" -B "$prefix/build/aasdk" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$prefix/build/aasdk" -j"${HLAUNCHER_BUILD_JOBS:-2}"
 cmake --install "$prefix/build/aasdk"
 cmake -S plugins/android-auto/native -B "$prefix/build/hlauncher" \
-  -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" -DDEPS="$prefix"
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" -DDEPS="$prefix" \
+  -DHLAUNCHER_ANDROID_AUTO_TESTS="${HLAUNCHER_ANDROID_AUTO_TESTS:-OFF}"
 cmake --build "$prefix/build/hlauncher" -j"${HLAUNCHER_BUILD_JOBS:-2}"
+if [[ ${HLAUNCHER_ANDROID_AUTO_TESTS:-OFF} == ON ]]; then
+  ctest --test-dir "$prefix/build/hlauncher" --output-on-failure
+fi
 cmake --install "$prefix/build/hlauncher"
 "$prefix/bin/hlauncher-android-auto" --check
 printf '\nOpenAuto installed. Reopen the Android Auto plugin in HLauncher.\n'

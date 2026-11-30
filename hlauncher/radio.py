@@ -132,6 +132,13 @@ def main():
                     event(state="rx", uuid=self.uuid, hex=b.hex())
                     if self.uuid.endswith("cafe"):
                         events, replies = self.parsers[device].feed(b)
+                        carhome_sid = self.parsers[device].carhome_honda_session
+                        carhome_touch = carhome_sid is not None and any(
+                            e.get('state') == 'honda_touch_candidate' and e.get('session') == carhome_sid
+                            for e in events
+                        )
+                        if carhome_touch:
+                            self.queue_replies(device, replies, immediate=True)
                         for e in events:
                             if (e.get('state') == 'honda_authentication_result_received'
                                     and e.get('result') == 1 and launcher.peer_address):
@@ -169,7 +176,8 @@ def main():
                                         error=str(exc),
                                         payload=e["payload"],
                                     )
-                        self.queue_replies(device,replies)
+                        if not carhome_touch:
+                            self.queue_replies(device, replies)
                     return True
             except BlockingIOError:
                 return True
@@ -187,23 +195,35 @@ def main():
             event(state="closed", uuid=self.uuid)
             return False
 
-        def queue_replies(self,device,replies):
+        def queue_replies(self, device, replies, *, immediate=False):
             for reply in replies:
-                event(state='protocol_tx',uuid=self.uuid,hex=reply.hex())
-                self.tx.setdefault(device,bytearray()).extend(reply)
+                event(state='protocol_tx', uuid=self.uuid, hex=reply.hex())
+                self.tx.setdefault(device, bytearray()).extend(reply)
+            if immediate and self.tx.get(device) and device in self.sockets:
+                try:
+                    self.send_pending(device)
+                except BlockingIOError:
+                    pass
             if self.tx.get(device) and device not in self.txw and device in self.sockets:
-                self.txw[device]=GLib.io_add_watch(self.sockets[device].fileno(),
-                    GLib.IO_OUT|GLib.IO_HUP|GLib.IO_ERR,self.write,device)
+                self.txw[device] = GLib.io_add_watch(self.sockets[device].fileno(),
+                    GLib.IO_OUT | GLib.IO_HUP | GLib.IO_ERR, self.write, device)
+
+        def send_pending(self, device):
+            pending = self.tx.get(device)
+            if not pending:
+                return 0
+            sent = self.sockets[device].send(pending)
+            if not sent:
+                raise OSError("write channel closed")
+            del pending[:sent]
+            event(state="tx_bytes", uuid=self.uuid, count=sent)
 
         def write(self, fd, cond, device):
             try:
                 if cond & (GLib.IO_HUP | GLib.IO_ERR):
                     raise OSError("write channel closed")
-                pending = self.tx[device]
-                n = self.sockets[device].send(pending)
-                del pending[:n]
-                event(state="tx_bytes", uuid=self.uuid, count=n)
-                if pending:
+                self.send_pending(device)
+                if self.tx.get(device):
                     return True
             except BlockingIOError:
                 return True
