@@ -22,7 +22,7 @@ registered=false
 mkdir "$work/root"
 mkdir -p "$work/root/boot"
 cleanup() {
-  for path in dev/pts dev proc sys boot ''; do
+  for path in dev/pts dev proc sys run boot ''; do
     if mountpoint -q "$work/root/$path"; then umount "$work/root/$path" || return 1; fi
   done
   if [[ -n $loop ]]; then losetup -d "$loop"; loop=''; fi
@@ -85,6 +85,7 @@ mkdir -p "$work/root/dev/pts" "$work/root/dev/shm"
 ln -s /proc/self/fd "$work/root/dev/fd"
 mount -t devpts devpts "$work/root/dev/pts"
 mount -t proc proc "$work/root/proc"
+mount -t tmpfs tmpfs "$work/root/run"
 mount --bind /sys "$work/root/sys"
 mount -o remount,bind,ro "$work/root/sys"
 # Never bind the host's /run or block devices into this chroot.
@@ -98,17 +99,28 @@ mkdir -p "$work/root/tmp/hlauncher-source"
 tar -C "$source_root" --mode='u+rw,go-w' --exclude=node_modules --exclude=__pycache__ --exclude=.dependency-cache \
   -cf - hlauncher sdk plugins examples bluetooth scripts packaging config docs tests third_party native firmware \
   LICENSE NOTICE README.md THIRD_PARTY_NOTICES.md hlauncher.env.example | tar -C "$work/root/tmp/hlauncher-source" -xf -
-chroot "$work/root" /usr/bin/env DEBIAN_FRONTEND=noninteractive SYSTEMD_OFFLINE=1 \
+chroot "$work/root" /usr/bin/env DEBIAN_FRONTEND=noninteractive SYSTEMD_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 \
   HLAUNCHER_BOARD=btt-pi2 HLAUNCHER_BUILD_JOBS="${HLAUNCHER_BUILD_JOBS:-2}" /bin/bash /tmp/hlauncher-source/scripts/install.sh
-chroot "$work/root" /usr/bin/env DEBIAN_FRONTEND=noninteractive SYSTEMD_OFFLINE=1 \
-  HLAUNCHER_BUILD_JOBS="${HLAUNCHER_BUILD_JOBS:-2}" /bin/bash /tmp/hlauncher-source/scripts/install_android_auto.sh
-chroot "$work/root" /usr/bin/env DEBIAN_FRONTEND=noninteractive SYSTEMD_OFFLINE=1 \
+chroot "$work/root" /usr/bin/env DEBIAN_FRONTEND=noninteractive SYSTEMD_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 \
+  HLAUNCHER_BUILD_JOBS="${HLAUNCHER_BUILD_JOBS:-2}" HLAUNCHER_ANDROID_AUTO_TESTS="${HLAUNCHER_ANDROID_AUTO_TESTS:-OFF}" \
+  /bin/bash /tmp/hlauncher-source/scripts/install_android_auto.sh
+chroot "$work/root" /usr/bin/env DEBIAN_FRONTEND=noninteractive SYSTEMD_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 \
   /usr/bin/apt-get install -y --no-install-recommends ffmpeg dnsmasq-base
 chroot "$work/root" update-alternatives --set regulatory.db /lib/firmware/regulatory.db-upstream
 chroot "$work/root" /usr/sbin/dnsmasq --test
-chroot "$work/root" /usr/bin/env PYTHONDONTWRITEBYTECODE=1   /usr/bin/python3 /opt/hlauncher/scripts/check_picture.py
-chroot "$work/root" /usr/bin/env PYTHONDONTWRITEBYTECODE=1   HLAUNCHER_RUNTIME_DIR=/tmp/hlauncher-test /bin/bash /opt/hlauncher/scripts/test.sh
-rm -rf -- "$work/root/tmp/hlauncher-test"
+chroot "$work/root" /usr/bin/env PYTHONDONTWRITEBYTECODE=1 \
+  /usr/bin/python3 /opt/hlauncher/scripts/check_picture.py
+chroot "$work/root" /usr/bin/env PYTHONDONTWRITEBYTECODE=1 \
+  HLAUNCHER_RUNTIME_DIR=/run/hlauncher-test /bin/bash -ec '
+    cd /opt/hlauncher
+    python3 scripts/fetch_dependencies.py --check
+    python3 -m unittest discover -s tests -p "test_btt*.py" -v
+    python3 -m unittest discover -s tests -p "test_hdmi*.py"
+    if [[ -f tests/test_carhome.py ]]; then
+      python3 -m unittest discover -s tests -p "test_carhome.py" -v
+    fi
+    python3 -m unittest discover -s tests -p "test_boot.py"
+  '
 python3 "$source_root/scripts/prepare_btt_image.py" --root "$work/root" --country "$country"
 chown -R 0:0 "$work/root/opt/hlauncher" "$work/root/opt/hlauncher-deps"
 chmod -R go-w "$work/root/opt/hlauncher" "$work/root/opt/hlauncher-deps"
@@ -119,7 +131,7 @@ cp -a "$work/resolv.conf" "$work/root/etc/resolv.conf"
 if [[ -e $work/policy-rc.d ]]; then cp -a "$work/policy-rc.d" "$policy"; else rm "$policy"; fi
 sync
 umount "$work/root/boot"
-for path in dev/pts dev proc sys ''; do umount "$work/root/$path"; done
+for path in dev/pts dev proc sys run ''; do umount "$work/root/$path"; done
 e2fsck -fn "${loop}p2"
 fsck.fat -n "${loop}p1"
 cmp --bytes=$((16777216 - 512)) "$base" "$pending" 512 512

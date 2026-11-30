@@ -39,6 +39,7 @@ def prepare(root: Path, country: str) -> None:
     hosts = root / 'etc/hosts'
     hosts.write_text(re.sub(r'(?m)^(127\.0\.1\.1\s+).*$', r'\1hlauncher', hosts.read_text()))
     (root / 'etc/machine-id').write_text('')
+    (root / 'var/lib/systemd/random-seed').unlink(missing_ok=True)
     dbus_id = root / 'var/lib/dbus/machine-id'
     dbus_id.unlink(missing_ok=True)
     dbus_id.symlink_to('/etc/machine-id')
@@ -46,7 +47,7 @@ def prepare(root: Path, country: str) -> None:
         path.unlink()
     # Use upstream's managed first-boot account, not Armbian's interactive wizard.
     (root / 'root/.not_logged_in_yet').unlink(missing_ok=True)
-    subprocess.run(['usermod', '--root', str(root), '--lock', 'root'], check=True)
+    subprocess.run(['usermod', '--root', str(root), '--password', '!', 'root'], check=True)
     (root / 'etc/hlauncher-ssh-managed').write_text('1\n')
     ssh = root / 'etc/ssh/sshd_config.d'
     ssh.mkdir(parents=True, exist_ok=True)
@@ -75,8 +76,8 @@ def prepare(root: Path, country: str) -> None:
         subprocess.run(['systemctl', '--root', str(root), 'enable', service + '.service'], check=True)
     # No /persist layout or Raspberry Pi initramfs: storage protection and signed
     # Pi 4 image updates remain unavailable rather than pretending compatibility.
-    for service in ('hlauncher-grow', 'hlauncher-updater'):
-        subprocess.run(['systemctl', '--root', str(root), 'disable', service + '.service'], check=True)
+    for service in ('hlauncher-grow.service', 'hlauncher-updater.service', 'ssh.service', 'ssh.socket'):
+        subprocess.run(['systemctl', '--root', str(root), 'disable', service], check=True)
 
 
 if __name__ == '__main__':
