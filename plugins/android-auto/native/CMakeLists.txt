@@ -25,3 +25,16 @@ target_link_directories(hlauncher-android-auto PRIVATE ${DEPS}/lib)
 target_link_libraries(hlauncher-android-auto PRIVATE Qt5::Core Qt5::Gui Boost::system Boost::log Boost::log_setup PkgConfig::USB OpenSSL::SSL OpenSSL::Crypto protobuf::libprotobuf aasdk aap_protobuf pthread)
 set_target_properties(hlauncher-android-auto PROPERTIES INSTALL_RPATH "${DEPS}/lib")
 install(TARGETS hlauncher-android-auto RUNTIME DESTINATION bin)
+
+option(HLAUNCHER_ANDROID_AUTO_TESTS "Build the USB discovery test" OFF)
+if(HLAUNCHER_ANDROID_AUTO_TESTS)
+  enable_testing()
+  add_executable(test_usb_scan test_usb_scan.cpp)
+  target_compile_definitions(test_usb_scan PRIVATE BOOST_ALL_DYN_LINK)
+  target_include_directories(test_usb_scan PRIVATE
+    ${DEPS}/src/aasdk/include ${DEPS}/build/aasdk/include
+    ${DEPS}/build/aasdk/protobuf ${DEPS}/include ${DEPS}/include/aap_protobuf)
+  target_link_directories(test_usb_scan PRIVATE ${DEPS}/lib)
+  target_link_libraries(test_usb_scan PRIVATE Boost::system Boost::log PkgConfig::USB aasdk pthread)
+  add_test(NAME "Android Auto discovers connected phones without probing hubs or Carlinkit" COMMAND test_usb_scan)
+endif()

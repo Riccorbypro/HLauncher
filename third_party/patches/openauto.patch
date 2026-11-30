@@ -1,6 +1,8 @@
+diff --git a/src/autoapp/App.cpp b/src/autoapp/App.cpp
+index 751c7cd..710335c 100644
 --- a/src/autoapp/App.cpp
 +++ b/src/autoapp/App.cpp
-@@ -31,7 +31,7 @@
+@@ -31,7 +31,7 @@ namespace f1x::openauto::autoapp {
        : ioService_(ioService), usbWrapper_(usbWrapper), tcpWrapper_(tcpWrapper), strand_(ioService_),
          androidAutoEntityFactory_(androidAutoEntityFactory), usbHub_(std::move(usbHub)),
          connectedAccessoriesEnumerator_(std::move(connectedAccessoriesEnumerator)),
@@ -9,9 +11,25 @@
  
    }
  
+@@ -43,12 +43,7 @@ namespace f1x::openauto::autoapp {
+       catch (...) {
+         OPENAUTO_LOG(error) << "[App] waitForUSBDevice() -exception caused by this->waitForDevice();";
+       }
+-      try {
+-        this->enumerateDevices();
+-      }
+-      catch (...) {
+-        OPENAUTO_LOG(error) << "[App] waitForUSBDevice() exception caused by this->enumerateDevices()";
+-      }
++      // USBHub handles both the startup snapshot and future arrivals.
+ 
+     });
+   }
+diff --git a/src/autoapp/Service/AndroidAutoEntity.cpp b/src/autoapp/Service/AndroidAutoEntity.cpp
+index 09dce1b..86e89bd 100644
 --- a/src/autoapp/Service/AndroidAutoEntity.cpp
 +++ b/src/autoapp/Service/AndroidAutoEntity.cpp
-@@ -179,7 +179,7 @@
+@@ -179,7 +179,7 @@ namespace f1x {
            serviceDiscoveryResponse.mutable_channels()->Reserve(256);
            serviceDiscoveryResponse.set_driver_position(aap_protobuf::service::control::message::DriverPosition::DRIVER_POSITION_RIGHT);
            // serviceDiscoveryResponse.set_can_play_native_media_during_vr(false); // Deprecated function removed
@@ -20,7 +38,7 @@
            serviceDiscoveryResponse.set_probe_for_support(false);
  
            auto *connectionConfiguration = serviceDiscoveryResponse.mutable_connection_configuration();
-@@ -193,13 +193,13 @@
+@@ -193,13 +193,13 @@ namespace f1x {
  
            auto *headUnitInfo = serviceDiscoveryResponse.mutable_headunit_info();
  

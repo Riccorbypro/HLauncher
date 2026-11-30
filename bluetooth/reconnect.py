@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Event-driven reconnect to the saved radio, with bounded failure retries."""
+import json
 import logging
 import time
 
@@ -8,23 +9,80 @@ REQUIRED={'0000110a-0000-1000-8000-00805f9b34fb',
           '0000111f-0000-1000-8000-00805f9b34fb'}
 
 
+PROFILE_RETRY_DELAYS = (8, 16, 32)
+CONNECTION_STATUS_MAX_AGE = 5
+
+
+def hondalink_connected(path, now):
+    """Return the state of the local iAP transport, or None when it is unknown."""
+    try:
+        status = json.loads(path.read_text())
+        connected = status["connected"]
+        age = now - status["monotonic"]
+        if type(connected) is bool and 0 <= age <= CONNECTION_STATUS_MAX_AGE:
+            return connected
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
 class ReconnectPolicy:
-    def __init__(self,clock=time.monotonic):
-        self.clock=clock;self.pending=False;self.next_attempt=0;self.backoff=2;self.peer=None
-    def ready(self,peer,controller,device):
-        if peer!=self.peer:
-            self.peer=peer;self.pending=False;self.next_attempt=0;self.backoff=2
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.peer = None
+        self.attempt = None
+        self.next_attempt = 0
+        self.backoff = 2
+        self.reset_link()
+
+    def reset_link(self):
+        self.link_since = None
+        self.hondalink_seen = False
+        self.profile_attempts = 0
+        self.next_profile_attempt = 0
+
+    def ready(self, peer, controller, device, hondalink=None):
+        if peer != self.peer:
+            self.peer = peer
+            self.attempt = None
+            self.next_attempt = 0
+            self.backoff = 2
+            self.reset_link()
+        now = self.clock()
         if device.get('Connected'):
-            self.next_attempt=0;self.backoff=2
-            return False
+            if self.link_since is None:
+                self.link_since = now
+                self.next_profile_attempt = now + PROFILE_RETRY_DELAYS[0]
+                self.backoff = 2
+            if hondalink is True:
+                # The radio opened its app transport. Leave that ACL alone even
+                # if the user changes sources and the app transport then closes.
+                self.hondalink_seen = True
+            if (hondalink is not False or self.hondalink_seen or
+                    self.profile_attempts >= len(PROFILE_RETRY_DELAYS) or now < self.next_profile_attempt):
+                return False
+        elif self.link_since is not None:
+            self.reset_link()
+            self.next_attempt = 0
+            self.backoff = 2
         return bool(peer and controller.get('Powered') and
-            REQUIRED.issubset({str(v).lower() for v in controller.get('UUIDs',[])}) and
-            device.get('Paired') and not self.pending and self.clock()>=self.next_attempt)
-    def begin(self):self.pending=True
-    def complete(self,success):
-        self.pending=False
-        self.next_attempt=self.clock()+(2 if success else self.backoff)
-        self.backoff=2 if success else min(30,self.backoff*2)
+                    REQUIRED.issubset({str(v).lower() for v in controller.get('UUIDs', [])}) and
+                    device.get('Paired') and not device.get('Blocked') and
+                    self.attempt is None and now >= self.next_attempt)
+
+    def begin(self):
+        self.attempt = object()
+        if self.link_since is not None:
+            self.next_profile_attempt = self.clock() + PROFILE_RETRY_DELAYS[self.profile_attempts]
+            self.profile_attempts += 1
+        return self.attempt
+
+    def complete(self, success, attempt=None):
+        if attempt is not None and self.attempt is not attempt:
+            return
+        self.attempt = None
+        self.next_attempt = self.clock() + (2 if success else self.backoff)
+        self.backoff = 2 if success else min(30, self.backoff * 2)
 
 
 def main():
@@ -35,6 +93,7 @@ def main():
     import dbus
     import dbus.mainloop.glib
     from gi.repository import GLib,Gio
+    from hlauncher.config import RUNTIME_DIR
     from hlauncher.setup_state import SetupState
     from sdk.hlauncher_sdk.logging import DebugFilter
     logging.basicConfig(level=logging.INFO,format='%(message)s');log.addFilter(DebugFilter())
@@ -69,17 +128,22 @@ def main():
                     if not controller.get('Powered'):
                         props=dbus.Interface(bus.get_object('org.bluez',adapter_path),'org.freedesktop.DBus.Properties')
                         props.Set('org.bluez.Adapter1','Powered',dbus.Boolean(True),reply_handler=lambda:None,error_handler=lambda e:None)
-                    if not policy.ready(peer,controller,device):continue
+                    connected = (hondalink_connected(RUNTIME_DIR/'connection.json', time.monotonic())
+                                 if device.get('Connected') else None)
+                    if not policy.ready(peer,controller,device,connected):continue
                     interface=dbus.Interface(bus.get_object('org.bluez',path),'org.bluez.Device1')
-                    policy.begin();attempt_peer=peer
+                    attempt=policy.begin()
                     def complete(success,error=None):
-                        if generation!=epoch or policy.peer!=attempt_peer:return
-                        policy.complete(success)
+                        if generation!=epoch or policy.attempt is not attempt:return
+                        policy.complete(success,attempt)
                         if error:log.warning('Radio connection deferred: %s',str(error)[:160])
                     if not device.get('Trusted'):
                         props=dbus.Interface(bus.get_object('org.bluez',path),'org.freedesktop.DBus.Properties')
                         props.Set('org.bluez.Device1','Trusted',dbus.Boolean(True),reply_handler=lambda:None,error_handler=lambda e:None)
-                    log.info('Connecting to HandsFreeLink')
+                    if device.get('Connected'):
+                        log.info('Retrying missing radio profiles while waiting for HondaLink')
+                    else:
+                        log.info('Connecting to HandsFreeLink')
                     try:
                         interface.Connect(reply_handler=lambda:complete(True),error_handler=lambda e:complete(False,e),timeout=12)
                     except dbus.DBusException as error:complete(False,error)

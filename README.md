@@ -35,6 +35,8 @@ progress and future native-radio experiments are on [my blog](https://www.evanho
 
 ## Vehicle compatibility
 
+For the Pioneer radio in the Honda CR-Z, see [CarHome setup and limits](docs/carhome.md).
+
 [See vehicle compatibility](docs/vehicle-compatibility.md).
 
 ## Hardware
