@@ -37,4 +37,6 @@ if(HLAUNCHER_ANDROID_AUTO_TESTS)
   target_link_directories(test_usb_scan PRIVATE ${DEPS}/lib)
   target_link_libraries(test_usb_scan PRIVATE Boost::system Boost::log PkgConfig::USB aasdk pthread)
   add_test(NAME android-auto-usb-discovery COMMAND test_usb_scan)
+  set_tests_properties(android-auto-usb-discovery PROPERTIES
+    ENVIRONMENT "LD_LIBRARY_PATH=${DEPS}/lib")
 endif()
