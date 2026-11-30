@@ -30,7 +30,13 @@ class Launcher:
         protocol_diagnostics=None,
     ):
         self.event = event
-        self.fb = framebuffer or Framebuffer(event)
+        from .ui.update_notification import NotificationDisplay
+        from .startup_updates import StartupCheck
+        self.startup_check = StartupCheck()
+        self.update_notification = None
+        self.notification_pressed = None
+        self.touch_active = False
+        self.fb = NotificationDisplay(framebuffer or Framebuffer(event))
         self.fb.open()
         self.prefs = preferences or Preferences()
         from .themes import Themes
@@ -323,6 +329,72 @@ class Launcher:
         self.press = None
         self.banner = ''
         self.draw()
+
+    def update_settings_page(self):
+        self.mode = 'update_settings'
+        self.press = None
+        self.banner = ''
+        self.draw()
+
+    def update_options_page(self):
+        self.mode = 'update_options'
+        self.press = None
+        self.banner = ''
+        self.draw()
+
+    def toggle_startup_updates(self):
+        key = 'startup_update_checks'
+        previous = self.prefs.data[key]
+        self.prefs.data[key] = not previous
+        try:
+            self.prefs.save(force={key})
+        except OSError:
+            self.prefs.data[key] = previous
+            self.banner = 'Could not save startup check preference'
+        self.draw()
+
+    def refresh_update_notification(self):
+        allowed = self.protocols.parked_for_setup()
+        self.notification_update_allowed = allowed
+        self.fb.notification(self.update_notification, self.notification_pressed, allow_update=allowed)
+
+    def dismiss_update_notification(self, review=False):
+        if review and not self.protocols.parked_for_setup():
+            self.notification_pressed = None
+            self.refresh_update_notification()
+            return
+        self.update_notification = None
+        self.notification_pressed = None
+        self.fb.notification()
+        self.press = self.pressed_box = None
+        if review:
+            # Normal navigation/draw enforces the existing parking gate.
+            self.updates_page()
+
+    def notification_touch(self, action, point):
+        from .ui.update_notification import LATER, UPDATE
+        from .ui.chrome import scale_bounds
+        inside = None
+        for box in (LATER, UPDATE):
+            if box == UPDATE and not self.protocols.parked_for_setup():
+                continue
+            left, top, right, bottom = scale_bounds(box, (self.fb.w, self.fb.h))
+            if point and left <= point[0] < right and top <= point[1] < bottom:
+                inside = box
+                break
+        if action == 'down':
+            self.notification_pressed = inside
+            self.refresh_update_notification()
+        elif action == 'move' and inside != self.notification_pressed:
+            self.notification_pressed = None
+            self.refresh_update_notification()
+        elif action in ('up', 'unused'):
+            pressed = self.notification_pressed
+            self.notification_pressed = None
+            if pressed and (inside == pressed or point is None):
+                self.dismiss_update_notification(review=pressed == UPDATE)
+            else:
+                self.refresh_update_notification()
 
     def release_notes_page(self):
         from .update_client import status
@@ -1485,7 +1557,7 @@ class Launcher:
         if self.mode == 'plugin_manager':
             self.plugin_manager.draw()
             return
-        if self.mode in ('updates', 'update_confirm', 'development_branches'):
+        if self.mode in ('updates', 'update_confirm', 'development_branches', 'update_settings', 'update_options'):
             from .ui.updates import draw_launcher
             draw_launcher(self)
             return
@@ -1635,6 +1707,10 @@ class Launcher:
         if point:
             self.last_xy = point
         action = primary["action"]
+        self.touch_active = any(c.get('action') in ('down', 'move') for c in touch.get('contacts', []))
+        if self.update_notification:
+            self.notification_touch(action, point)
+            return
         if self.mode == 'parking_status':
             self.update_buttons(action, point)
             return
@@ -1775,6 +1851,20 @@ class Launcher:
                     self.draw()
                 elif self.mode == 'plugin' and self.has_frame and self.camera_frame is not None:
                     self.draw_camera()
+        if (self.update_notification and self.protocols.parked_for_setup() != self.notification_update_allowed):
+            self.notification_pressed = None
+            self.refresh_update_notification()
+        self.startup_check.tick(self, now)
+        if (self.startup_check.pending and not self.update_notification and not self.touch_active
+                and self.press is None and self.mode not in ('safety_notice', 'onboarding', 'shutdown_pending',
+                                                            'updates', 'update_confirm', 'update_settings', 'update_options', 'hdmi_test')):
+            from .startup_updates import newer_offer
+            from .update_client import status
+            candidate = newer_offer(status(self.prefs.path.parent), self.prefs.data)
+            self.startup_check.pending = None
+            if candidate:
+                self.update_notification = candidate
+                self.refresh_update_notification()
         waiting_projection = (self.mode == "plugin" and self.host.active in ('carplay','android-auto')
                               and not self.has_frame)
         if (self.mode not in ("plugin","shutdown_pending") or waiting_projection) and time.strftime('%Y-%m-%d %H:%M') != getattr(self, 'home_clock', None):
@@ -1787,7 +1877,7 @@ class Launcher:
                 from .storage import status
                 self.storage_info = status()
             threading.Thread(target=inspect_storage,daemon=True).start()
-        if self.mode in ('onboarding','system_settings','recovery_settings','hotspot_settings','wifi_power_settings','storage_confirm','updates','development_branches','update_notes','adapter_branding','adapter_info','phone_projection','projection_phones','projection_phone','ssh_settings'):
+        if self.mode in ('onboarding','system_settings','recovery_settings','hotspot_settings','wifi_power_settings','storage_confirm','updates','update_settings','update_options','development_branches','update_notes','adapter_branding','adapter_info','phone_projection','projection_phones','projection_phone','ssh_settings'):
             if time.monotonic()-getattr(self,'setup_redraw',0)>1:
                 self.setup_redraw=time.monotonic()
                 if self.mode=='updates' and self.banner=='Requested':self.banner=''

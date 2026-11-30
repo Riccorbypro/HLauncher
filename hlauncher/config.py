@@ -59,7 +59,7 @@ class Preferences:
                      "wifi_delay_boot": True, "vehicle_model": "auto", "vehicle_model_vin": None,
                      "layout_theme": "oem", "vehicle_hidden": [], "include_beta_updates": False, "development_branch": "develop", "source_updates": False,
                      "home_pages": [], "carplay_fps": CARPLAY_FRAME_RATES[0],
-                     "projection_auto_launch": False,
+                     "projection_auto_launch": False, "startup_update_checks": True,
                      "carplay_auto_night": True, "android_auto_auto_night": True,
                      "carplay_car_gps": False, "android_auto_car_gps": False}
         try:
@@ -82,6 +82,7 @@ class Preferences:
             if isinstance(loaded.get('vehicle_model'), str) and loaded['vehicle_model'] in ('auto', *MODELS):
                 self.data['vehicle_model'] = loaded['vehicle_model']
             self.data['vehicle_model_vin'] = normalize_vin(loaded.get('vehicle_model_vin'))
+            self.data['startup_update_checks'] = loaded.get('startup_update_checks', True) is not False
             self.data['include_beta_updates'] = loaded.get('include_beta_updates') is True
             self.data['source_updates'] = loaded.get('source_updates') is True
             from .development_builds import branch_name

@@ -157,7 +157,7 @@ class DevelopmentUI(unittest.TestCase):
             phase='available',current='1.0.0',available='10000.0.1',available_channel='development',
             available_branch='feature/audio',available_commit='a'*40,available_built_at='2026-11-20T15:00:00Z',
             branches=[dict(branch='feature/audio',version='10000.0.1',commit='a'*40)]))
-        ui.updates_page()
+        ui.update_settings_page()
         self.assertIn(ui.development_branches_page,[action for _,action in ui.actions])
         ui.development_branches_page()
         with patch.object(ui,'update_request') as request:
@@ -169,7 +169,7 @@ class DevelopmentUI(unittest.TestCase):
         self.assertEqual(ui.confirm_update_branch,'feature/audio')
         self.assertEqual(ui.confirm_update_commit,'a'*40)
         ui.toggle_beta_updates()
-        ui.updates_page()
+        ui.update_settings_page()
         self.assertNotIn(ui.development_branches_page,[action for _,action in ui.actions])
 
 
