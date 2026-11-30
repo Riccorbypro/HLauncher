@@ -71,6 +71,9 @@ done
 find "$work/root/tmp/hlauncher-source" -type d \( -name node_modules -o -name __pycache__ \) -prune -exec rm -rf {} +
 chroot "$work/root" /bin/bash /tmp/hlauncher-source/scripts/install.sh
 chroot "$work/root" /bin/bash /tmp/hlauncher-source/scripts/install_android_auto.sh
+# Keep validation out of the image-pinned installer contract.
+chroot "$work/root" /opt/hlauncher-deps/bin/hlauncher-android-auto --check-services
+chroot "$work/root" /opt/hlauncher-deps/bin/hlauncher-android-auto --check-services --gps
 state_uuid=$(blkid -s UUID -o value "${loop}p3")
 # Prepare the image while /opt/hlauncher is still a directory on the offline root.
 python3 "$source_root/scripts/prepare_image.py" --root "$work/root" --persist "$work/persist" --state-uuid "$state_uuid" --country "$country"

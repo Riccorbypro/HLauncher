@@ -43,6 +43,4 @@ cmake -S plugins/android-auto/native -B "$prefix/build/hlauncher" \
 cmake --build "$prefix/build/hlauncher" -j"${HLAUNCHER_BUILD_JOBS:-2}"
 cmake --install "$prefix/build/hlauncher"
 "$prefix/bin/hlauncher-android-auto" --check
-"$prefix/bin/hlauncher-android-auto" --check-services
-"$prefix/bin/hlauncher-android-auto" --check-services --gps
 printf '\nOpenAuto installed. Reopen the Android Auto plugin in HLauncher.\n'
