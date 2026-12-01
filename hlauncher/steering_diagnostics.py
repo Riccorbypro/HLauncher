@@ -1,6 +1,7 @@
 """Passive, bounded steering-test observations; unknown bytes are never keys."""
 from collections import deque
 import time
+from .protocol.steering import decode_key, mode_label
 
 CAN_CANDIDATES = {0x12F95757: 'IMID_AUDIOSW', 0x12F8EB50: 'ST_SW'}
 
@@ -44,7 +45,11 @@ class SteeringDiagnostics:
             self.mode_reports += 1
             self.mode_changes += int(self.mode is not None and self.mode != event['mode'])
             self.mode, self.mode_at = event['mode'], at
-            self.add(f'Mode report: raw {self.mode}', 'HondaLink C1', f'00 01 64 {self.mode:02X}', at)
+            self.add('Mode: ' + mode_label(self.mode), 'HondaLink C1', f'00 01 64 {self.mode:02X}', at)
+        elif state == 'honda_steering_key':
+            self.inputs += 1
+            self.add(f"{event['key'].capitalize()} ({event['control']}) / event",
+                     'Honda app key', event['payload'].upper(), at)
         elif state == 'iap_remote_button':
             self.inputs += 1
             self.add(f"{event['button'].replace('_', ' ')} / {event['action']}", 'iAP media', '', at)
@@ -62,6 +67,12 @@ class SteeringDiagnostics:
             unknown_short = (isinstance(message, int) and
                              message not in (0xC1, 0x43, 0xB1, 0x01, 0x09, 0x11, 0x51, 0x61, 0x62)
                              and len(raw) <= 128)
+            if message == 0x41:
+                try:
+                    if decode_key(bytes.fromhex(raw)) is not None:
+                        return  # The separate decoded event supplies this observation once.
+                except ValueError:
+                    pass
             if operation or unknown_short:
                 self.add(f'Unmapped Honda 0x{message:02X}', 'Raw candidate', raw.upper(), at)
         elif state == 'honda_can_data' and event.get('data_type', 0) == 0:

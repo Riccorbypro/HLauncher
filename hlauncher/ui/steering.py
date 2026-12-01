@@ -1,16 +1,17 @@
 """Passive steering-mode and input-event inspector for parked tests."""
 from .scroll_list import Row, draw as draw_rows
+from ..protocol.steering import mode_label
 
 
 def draw(ui, page, snapshot):
     data = snapshot['steering']
     mode = data['mode']
-    status = f"Raw mode {mode} · {data['mode_age']:.1f}s ago" if mode is not None else 'No steering mode reported'
+    status = f"{mode_label(mode)} · {data['mode_age']:.1f}s ago" if mode is not None else 'No steering mode reported'
     if not data['connected']:
         status += ' · disconnected'
     page.text((24,166),page.fit(status,672,22),22,fill='#efedf6')
     page.text((24,196),f"Reports {data['mode_reports']} · Mode changes {data['mode_changes']} · Decoded events {data['inputs']}",14)
-    page.text((24,218),'Directions / volume are unverified. Raw candidates are not decoded keys.',13)
+    page.text((24,218),'App keys are navigation events, not native-volume commands. Hold/release unverified.',13)
     events = data['events']
     selected = getattr(ui,'steering_event_id',None)
     if selected is None:

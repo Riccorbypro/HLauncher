@@ -25,7 +25,7 @@ class SteeringTests(unittest.TestCase):
         self.assertEqual(data['mode_age'],7)
         self.assertEqual([(e['label'],e['mode']) for e in data['events'] if e['source']=='iAP media'],
                          [('next / up',1),('next / down',0)])
-        self.assertFalse(any('audio' in e['label'].lower() or 'smartphone' in e['label'].lower() for e in data['events']))
+        self.assertTrue(any('Smartphone/app (raw 1)' in e['label'] for e in data['events']))
 
     def test_unknown_candidates_never_become_buttons_or_fill_with_can_and_touch(self):
         view = SteeringDiagnostics()
