@@ -11,7 +11,7 @@ from hlauncher.protocol.frames import frame
 from hlauncher.protocol.session import StartProbe, packet, pi_honda_identity
 from hlauncher.protocol.vehicle_can import (GENERAL, GPS_IDS, HONDALINK, ILLUMINATION_ID, IMID_AUDIO_SWITCH_ID, decode_records,
                                             subscription_payloads, session_key)
-from hlauncher.protocol.vehicle_signals import SIGNALS, SUBSCRIPTIONS, SignalCache
+from hlauncher.protocol.vehicle_signals import BY_ID, SIGNALS, SUBSCRIPTIONS, SignalCache
 from hlauncher.protocol_diagnostics import ProtocolDiagnostics
 
 FIXTURE = json.loads((Path(__file__).parent / 'fixtures/hondalink-native-can.json').read_text())
@@ -150,7 +150,7 @@ class VehicleCAN(unittest.TestCase):
         self.assertEqual(p.sync_vehicle_scope(),([],[]))
         self.assertFalse(any(e['state']=='honda_can_data' for e in p.feed(incoming(257,0xc1,raw))[0]))
 
-    def test_vehicle_request_fallback_and_manual_refresh_use_the_authorized_session(self):
+    def test_vehicle_retry_and_manual_refresh_use_the_authorized_session(self):
         probe = self.probe()
         probe.vehicle_scope = lambda: 'vehicle'
         events, _ = self.authenticate(probe)
@@ -174,6 +174,199 @@ class VehicleCAN(unittest.TestCase):
             self.assertEqual(events[-1]['settings_count'], 4)
             self.assertEqual(probe.sync_vehicle_scope(refresh=1), ([], []))
 
+    def test_vehicle_uses_the_live_tested_sdk_masks_and_diagnostic_presets(self):
+        payloads = subscription_payloads('vehicle', standard=True)
+        self.assertEqual([hashlib.sha256(raw).hexdigest() for raw in payloads],
+                         FIXTURE['payload_sha256'])
+
+    def test_identity_only_data_does_not_suppress_the_bounded_vehicle_retry(self):
+        probe = self.probe()
+        probe.vehicle_scope = lambda: 'vehicle'
+        self.authenticate(probe)
+        key = probe.vehicle_subscription.keys[257]
+        probe.feed(incoming(257, 0xc1, can_data([(0x99f00007, b'TEST')], key=key)))
+        request = probe.vehicle_subscription.requests[257]
+        with patch('hlauncher.protocol.session.time.monotonic', return_value=request['at'] + 6):
+            self.assertEqual(len(probe.sync_vehicle_scope()[1]), 2)
+        request = probe.vehicle_subscription.requests[257]
+        with patch('hlauncher.protocol.session.time.monotonic', return_value=request['at'] + 20):
+            self.assertEqual(probe.sync_vehicle_scope(), ([], []))
+
+    def test_gauges_and_diagnostics_preserve_minder_readings_for_vehicle(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/'vehicle.json'
+            monitor = ProtocolDiagnostics(folder, vehicle_path=path)
+            self.addCleanup(monitor.close)
+            monitor.observe(dict(state='connected', uuid='test-cafe', device='radio'))
+            for scope, records in (
+                ('gauges', [(0x324, bytes.fromhex('5000000000000000'))]),
+                ('diagnostics', [(0x454, bytes.fromhex('2300000000000000')),
+                                 (0x12f96750, bytes(8))]),
+            ):
+                monitor.observe(dict(state='honda_can_subscription_queued', session=257, scope=scope))
+                monitor.observe(dict(state='honda_can_data', session=257, scope=scope, data_type=0,
+                                     records=decode_records(can_data(records))))
+            monitor.observe(dict(state='honda_can_subscription_queued', session=257, scope='vehicle'))
+            readings = monitor.vehicle_plugin_snapshot(0)[0]['readings']
+            self.assertEqual(readings['40'], 40)
+            self.assertEqual(readings['42'], 35)
+            self.assertIs(readings['124'], False)
+            # A diagnostic snapshot must never replace the live oil life.
+            monitor.observe(dict(state='honda_can_data', session=257, scope='vehicle', data_type=2,
+                                 records=decode_records(can_data([(0x454, bytes(8))], kind=2))))
+            monitor.close()
+            restored = ProtocolDiagnostics(folder, vehicle_path=path)
+            self.addCleanup(restored.close)
+            self.assertEqual(restored.vehicle_plugin_snapshot(0)[0]['readings'], readings)
+
+    def test_six_byte_minder_frame_retains_oil_life_and_service_codes(self):
+        # Stock radio's normal preset uses six bytes; the SDK layout has eight.
+        # Synthetic A1 / oil-life code 10, not an observed vehicle measurement.
+        record, = decode_records(can_data([(0x12f96750, bytes.fromhex('a00000090000'))]))
+        self.assertEqual(record['signals']['72'], 10)
+        self.assertIs(record['signals']['124'], True)
+        self.assertIs(record['signals']['115'], True)
+        self.assertNotIn('71', record['signals'])  # Date-unit bits are not present.
+
+    def test_short_minder_and_odometer_records_do_not_invent_readings(self):
+        records = decode_records(can_data([(0x12f96750, bytes.fromhex('50')),
+                                           (0x294, bytes(3)), (0x454, b'')]))
+        values = {key: value for record in records for key, value in record['signals'].items()}
+        self.assertEqual(values['72'], 5)  # Actually present cluster oil-life code.
+        for field in ('75', '42', *map(str, range(114, 126))):
+            self.assertNotIn(field, values)
+        cache = SignalCache()
+        cache.update(records, 100, 257)
+        rows = {row['api_id']: row for row in cache.snapshot(100)}
+        self.assertEqual(rows[72]['value'], 5)
+        for field in (75, 42, *range(114, 126)):
+            self.assertFalse(rows[field]['received'])
+
+    def test_every_vehicle_field_and_alternate_source_is_requested_on_the_wire(self):
+        # Parse actual bytes independently of the subscription-row builder.
+        normal, presets = subscription_payloads('vehicle')
+        self.assertEqual(normal[:8], bytes.fromhex('0200000a01040036'))
+        self.assertEqual(presets, subscription_payloads('vehicle', standard=True)[1])
+        rows, offset = {}, 8
+        for _ in range(normal[7]):
+            mid = int.from_bytes(normal[offset:offset+4], 'big')
+            bus, length = normal[offset+4:offset+6]
+            raw = normal[offset+6:offset+6+length]
+            rows[mid] = (bus, length, int.from_bytes(raw, 'big'))
+            offset += 6+length
+        self.assertEqual(offset, len(normal))
+        for info in BY_ID.values():
+            for source in info['sources']:
+                with self.subTest(api=info['api_id'], source=source['message_id_hex']):
+                    bus, length, mask = rows[source['message_id']]
+                    self.assertEqual(bus, {'B-CAN': 0, 'F-CAN': 1, 'OTHER': 2}[source['bus']])
+                    self.assertEqual(length, source['length'])
+                    required = (((1 << source['bits'])-1) << source['trailing_offset']
+                                if 'signal' in source else (1 << (8*length))-1)
+                    self.assertEqual(mask & required, required)
+        # Added fields cannot remove any original source or requested bit.
+        for original in SUBSCRIPTIONS:
+            mask = int(original['mask'], 16)
+            self.assertEqual(rows[original['message_id']][2] & mask, mask)
+
+    def test_each_alternate_source_can_independently_supply_its_vehicle_field(self):
+        for info in BY_ID.values():
+            ident = info['api_id']
+            for source in info['sources']:
+                with self.subTest(api=ident, source=source['message_id_hex']):
+                    raw = bytes([0x55])*source['length']
+                    records = decode_records(can_data([(source['message_id'], raw)]), api_ids=tuple(BY_ID))
+                    self.assertIn(str(ident), records[0]['signals'])
+                    cache = SignalCache()
+                    cache.update(records, 100, 257)
+                    row, = cache.snapshot(100, {ident})
+                    self.assertTrue(row['received'])
+                    self.assertEqual(row['source'], source)
+                    self.assertEqual(row['value'], records[0]['signals'][str(ident)])
+
+    def test_old_speed_frames_do_not_confirm_a_pending_vehicle_request(self):
+        probe = self.probe()
+        probe.vehicle_scope = lambda: 'vehicle'
+        self.authenticate(probe)
+        key = probe.vehicle_subscription.keys[257]
+        probe.feed(incoming(257, 0xc1, can_data([(0x12f85050, b'\0')], key=key)))
+        request = probe.vehicle_subscription.requests[257]
+        self.assertTrue(request['signals_received'])
+        self.assertEqual(request['status'], 'pending')
+        with patch('hlauncher.protocol.session.time.monotonic', return_value=request['at']+6):
+            events, _ = probe.sync_vehicle_scope()
+        self.assertTrue(next(e for e in events if e['state']=='honda_can_subscription_queued')['standard'])
+
+    def test_extensions_wait_for_acceptance_and_are_excluded_from_standard_retry(self):
+        probe = self.probe()
+        probe.vehicle_scope = lambda: 'vehicle'
+        self.authenticate(probe)
+        key = probe.vehicle_subscription.keys[257]
+        raw = can_data([(0x12f95f50, bytes.fromhex('0000000000012345'))], key=key)
+        events, _ = probe.feed(incoming(257, 0xc1, raw))
+        record = next(e for e in events if e['state'] == 'honda_can_data')['records'][0]
+        self.assertNotIn('1009', record['signals'])
+        probe.feed(incoming(257, 0xc1, bytes.fromhex('020000')))
+        events, _ = probe.feed(incoming(257, 0xc1, raw))
+        record = next(e for e in events if e['state'] == 'honda_can_data')['records'][0]
+        self.assertEqual(record['signals']['1009'], 0x12345)
+        probe.feed(incoming(257, 0xc1, bytes.fromhex('020100')))
+        request = probe.vehicle_subscription.requests[257]
+        with patch('hlauncher.protocol.session.time.monotonic', return_value=request['at'] + 6):
+            events, _ = probe.sync_vehicle_scope()
+        queued = [e for e in events if e['state'] == 'honda_can_subscription_queued']
+        self.assertEqual([bytes.fromhex(e['payload']) for e in queued],
+                         list(subscription_payloads('vehicle', standard=True)))
+        self.assertTrue(all(e['standard'] for e in queued))
+        probe.feed(incoming(257, 0xc1, bytes.fromhex('020000')))
+        events, _ = probe.feed(incoming(257, 0xc1, raw))
+        record = next(e for e in events if e['state'] == 'honda_can_data')['records'][0]
+        self.assertNotIn('1009', record['signals'])
+
+    def test_brake_and_fault_reports_received_before_vehicle_are_retained(self):
+        with tempfile.TemporaryDirectory() as folder:
+            monitor = ProtocolDiagnostics(folder)
+            self.addCleanup(monitor.close)
+            monitor.observe(dict(state='connected', uuid='test-cafe', device='radio'))
+            monitor.observe(dict(state='honda_radio_status', session=257, parking_brake_engaged=False))
+            monitor.observe(dict(state='honda_can_data', session=257, scope='diagnostics', data_type=2,
+                                 records=decode_records(can_data([(0x403, bytes.fromhex('0705000000'))], kind=2))))
+            snapshot, _, reports = monitor.vehicle_plugin_snapshot(0)
+            self.assertIs(snapshot['readings']['brake'], False)
+            self.assertIn(2, reports)
+
+    def test_complete_vehicle_feed_reaches_the_dashboard_within_ipc_limit(self):
+        from hlauncher.protocol.vehicle_can import subscription_rows
+        from sdk.hlauncher_sdk import encode, MAX_PACKET
+        probe = self.probe()
+        probe.vehicle_scope = lambda: 'vehicle'
+        with tempfile.TemporaryDirectory() as folder:
+            monitor = ProtocolDiagnostics(folder)
+            self.addCleanup(monitor.close)
+            monitor.observe(dict(state='connected', uuid='test-cafe', device='radio'))
+            for event in self.authenticate(probe)[0]:
+                monitor.observe(event)
+            probe.feed(incoming(257, 0xc1, bytes.fromhex('020000')))
+            raw = can_data([(r['message_id'], bytes([0x55])*r['length'])
+                            for r in subscription_rows('vehicle')], key=probe.vehicle_subscription.keys[257])
+            for event in probe.feed(incoming(257, 0xc1, raw))[0]:
+                monitor.observe(event)
+            snapshot, revision, _ = monitor.vehicle_plugin_snapshot(0)
+            self.assertTrue(set(map(str, BY_ID)).issubset(snapshot['readings']))
+            self.assertEqual(set(snapshot['requested_fields']), set(map(str, BY_ID)))
+            body = encode(dict(type='vehicle.dashboard', snapshot=snapshot, revision=revision,
+                               colors={}, hidden=[], layout='menu'))
+            self.assertLessEqual(len(body), MAX_PACKET)
+
+    def test_short_virtual_counter_is_unknown_instead_of_zero(self):
+        for raw in (b'', bytes(3)):
+            record, = decode_records(can_data([(0x99f00005, raw)]))
+            self.assertNotIn('132', record['signals'])
+            cache = SignalCache()
+            cache.update([record], 100, 257)
+            row, = cache.snapshot(100, {132})
+            self.assertFalse(row['received'])
+
     def test_vehicle_retains_separate_fault_reports_and_last_values_through_restarts(self):
         probe = self.probe()
         probe.vehicle_scope = lambda: 'vehicle'
@@ -185,7 +378,7 @@ class VehicleCAN(unittest.TestCase):
         monitor.observe(dict(state='connected', uuid='test-cafe', device='radio-one'))
         events, _ = self.authenticate(probe)
         queued = [event for event in events if event['state'] == 'honda_can_subscription_queued']
-        self.assertEqual([event['settings_count'] for event in queued], [7, 7])
+        self.assertEqual([event['settings_count'] for event in queued], [4, 4])
         self.assertEqual(queued[0]['interval_seconds'], 1)
         self.assertIn(0x12f96750, queued[0]['can_ids'])
         for event in queued:
