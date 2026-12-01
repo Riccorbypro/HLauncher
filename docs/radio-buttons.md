@@ -47,9 +47,11 @@ Left, Right and Enter key constants (38, 40, 37, 39, 13). Its key-action bridge
 emits DOM `keydown` events, supporting smartphone/app navigation as the intended
 control context. The public SDK mode enum is UNKNOWN=0, AUDIO=1, APP=2; its
 native conversion from raw wire 0/1 was not verified here. Do not assign public
-SDK enum meanings directly to the wire byte. No individual steering-key events
-were recorded in this session, so the mode toggle does not establish VOL+/VOL−
-delivery, its encoding or repeat behavior. HLauncher has no complete directional
+SDK enum meanings directly to the wire byte. Next/Previous media press/release events were recorded at 20:12:39 UTC before
+these toggles; their physical origin was not established. No directional/volume
+key events were identified. The owner clarified that no steering keys were
+pressed after changing modes, so this was not a test of VOL+/VOL− delivery,
+encoding or repeat behavior. HLauncher has no complete directional
 key navigation implementation yet.
 
 The separate HMIManager `0xDA610` steering-volume mode command belongs to
@@ -57,6 +59,28 @@ The separate HMIManager `0xDA610` steering-volume mode command belongs to
 SOURCE + MENU switch has not been established. Preserve this distinction when
 investigating volume support. Research exports and capture timeline are saved
 outside Git under `radio-research/steering-control-mode-2026-12-01` on OMV.
+
+## Steering test view
+
+Enable Debug mode and open Settings → System → Diagnostics → HondaLink →
+**Steering**. Hardware tests → **Steering diagnostics** opens the same view.
+It passively shows raw steering mode, report/change counts, decoded media
+press/release events with their observed mode, unmapped short Honda operations,
+unknown iAP masks, and received changes to raw `ST_SW` / `IMID_AUDIOSW` records.
+These candidate records are not interpreted as directional or volume buttons.
+Tap an event for its source, age, raw bytes (where available), and mode context.
+The history is bounded to 48 entries; connection changes clear live mode/CAN
+state while keeping history for inspection. Screen-generated test presses and
+duplicate forwarding events do not inflate the observed key count.
+
+**Mark key test** cycles through mode change, VOL−, release, VOL+, release,
+SOURCE, Left, Right, MENU and completion labels. A marker is an annotation,
+not proof a button was pressed. **Clear view** clears the displayed test history
+and counters while keeping the live mode and saved capture intact. Existing
+recording controls save the actual incoming events; no new polling, subscription
+or mode-change commands are sent by this page. SDK public enum labels are not
+assigned to the raw radio mode without a verified native conversion.
+
 
 CarPlay explicitly subscribes to next/previous, play/pause, play, pause, stop
 (pause), assistant, answer and end/reject and maps them to dongle commands.

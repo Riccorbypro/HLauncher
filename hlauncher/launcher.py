@@ -97,6 +97,8 @@ class Launcher:
         self.vehicle_refresh_serial = 0
         self.vehicle_refresh_at = float('-inf')
         self.host.projection_night_mode = self.projection_night_mode
+        self.steering_event_id = None
+        self.steering_marker_index = 0
         self.protocol_page = 0
         self.integration_tab = 'Display'
         self.request_hondalink_display_test = None
@@ -1057,6 +1059,22 @@ class Launcher:
 
     def protocol_tab(self, page):
         self.protocol_page = page
+        self.draw()
+
+    def steering_select_event(self, ident=None):
+        self.steering_event_id = ident
+        self.draw()
+
+    def clear_steering_test(self):
+        self.protocols.clear_steering()
+        self.steering_event_id = None
+        self.draw()
+
+    def mark_steering_test(self):
+        labels = ('Mode via SOURCE + MENU', 'VOL− held', 'Release', 'VOL+ held',
+                  'Release', 'SOURCE', 'Left', 'Right', 'MENU', 'Test complete')
+        self.protocols.marker('Steering: ' + labels[self.steering_marker_index % len(labels)])
+        self.steering_marker_index += 1
         self.draw()
 
     def set_integration_tab(self, tab):

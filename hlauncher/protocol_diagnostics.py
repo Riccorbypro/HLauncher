@@ -12,6 +12,7 @@ from .config import STATE_DIR
 from .protocol.vehicle_can import DRIVING_API_IDS, PARKING_DIAGNOSTIC_API_IDS, SCOPED_API_IDS
 from .vehicle_last_known import VehicleLastKnown
 from .vehicle_protocol import VehicleTraffic
+from .steering_diagnostics import SteeringDiagnostics
 
 NAMES = {0x01:'Session',0x09:'App information',0x11:'Connection status',0x43:'Touch',
          0x51:'Keyboard status',0x61:'Radio status',0x62:'Status request',0x63:'Status',0xb1:'Device information',
@@ -46,6 +47,7 @@ class ProtocolDiagnostics:
         self.parking_brake = None
         self.last_vehicle = VehicleLastKnown(vehicle_path)
         self.live_vin = None
+        self.steering = SteeringDiagnostics()
         self.app_keys = deque(maxlen=6)
         self.display_trials = deque(maxlen=4)
 
@@ -58,6 +60,7 @@ class ProtocolDiagnostics:
                    monotonic=time.monotonic())
         with self.lock:
             self.sequence+=1;event['capture_sequence']=self.sequence
+            self.steering.observe(event)
             self.counts[state]+=1;self.revision+=1
             self.vehicle.observe_can(event)
             if state=='iap_ea_protocol':self.advertised.add(str(item.get('name',''))[:160])
@@ -178,12 +181,18 @@ class ProtocolDiagnostics:
                 messages=[dict(v) for v in self.messages.values()],recent=list(self.recent),
                 voice=dict(self.voice),mic=dict(self.mic),last_marker=self.last_marker,
                 app_keys=list(self.app_keys),display_trials=list(self.display_trials),
+                steering=self.steering.snapshot(),
                 vehicle_status=dict(self.vehicle.status),vehicle_changes=self.vehicle.changes,
                 vehicle_readings=self.vehicle.snapshot_readings(),
                 vehicle_gps=self.vehicle.snapshot_gps(),
                 vehicle_signals=self.vehicle.snapshot_signals(),
                 vehicle_can_records=self.vehicle.snapshot_can_records(),
                 vehicle_subscription=dict(self.vehicle.subscription))
+
+    def clear_steering(self):
+        with self.lock:
+            self.steering.clear()
+            self.revision += 1
 
     def remember_vehicle(self, event):
         state = event['state']
