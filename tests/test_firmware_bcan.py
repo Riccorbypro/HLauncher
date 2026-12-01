@@ -27,11 +27,12 @@ class FirmwareBCAN(unittest.TestCase):
         self.assertEqual(rows[:54], SUBSCRIPTIONS)
         self.assertEqual(len({r['message_id'] for r in rows}), 97)
         self.assertTrue({mid for mid, _, _ in FRAMES}.issubset({r['message_id'] for r in rows}))
-        normal, diagnostic = subscription_payloads('firmware', standard=True)
-        self.assertEqual(normal[:8], bytes.fromhex('0200000a01040061'))
-        self.assertEqual(normal[8:8+677], subscription_payloads('vehicle', standard=True)[0][8:])
-        self.assertEqual(diagnostic, subscription_payloads('vehicle', standard=True)[1])
-        self.assertEqual(len(normal), 1287)
+        normal, extra, diagnostic = subscription_payloads('firmware', standard=True)
+        self.assertEqual(normal[:8], bytes.fromhex('0200000a01050036'))
+        self.assertEqual(normal[8:], subscription_payloads('vehicle', standard=True)[0][8:])
+        self.assertEqual(extra[:8], bytes.fromhex('0200000a0105002b'))
+        self.assertEqual(diagnostic[6:], subscription_payloads('vehicle', standard=True)[1][6:])
+        self.assertEqual([len(p) for p in (normal, extra, diagnostic)], [685, 610, 21])
 
     def test_expanded_feed_is_sent_once_and_never_changes_with_ui(self):
         helper = native.VehicleCAN()
@@ -39,7 +40,7 @@ class FirmwareBCAN(unittest.TestCase):
         probe.vehicle_scope = lambda: 'firmware'
         events, _ = helper.authenticate(probe)
         queued = [e for e in events if e['state'] == 'honda_can_subscription_queued']
-        self.assertEqual((len(queued), len(queued[0]['can_ids'])), (2, 97))
+        self.assertEqual((len(queued), len(queued[0]['can_ids'])), (3, 97))
         self.assertEqual((queued[0]['scope'], queued[0]['interval_seconds']), ('firmware', 1))
         probe.vehicle_scope = lambda: 'vehicle'
         self.assertEqual(probe.sync_vehicle_scope(refresh=1), ([], []))

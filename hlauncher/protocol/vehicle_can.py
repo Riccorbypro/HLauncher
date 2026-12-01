@@ -103,12 +103,17 @@ def subscription_payloads(scope='diagnostics', *, standard=False):
     ticks = subscription_ticks(scope)
     if scope not in DIAGNOSTIC_SCOPES:
         return (bytes((2, 0, 0, ticks, 1, 1)) + normal,)
-    settings = [normal]
+    # Communication.exe 0xC3DD8 rejects a single explicit list over 70 IDs
+    # (return 10 -> settings 0xCA). Keep native and research sections separate.
+    settings = ([serialize_setting(0, ((r['message_id'], r['can_type'], r['mask'])
+                                       for r in section))
+                 for section in (rows[:len(SUBSCRIPTIONS)], rows[len(SUBSCRIPTIONS):])]
+                if scope == 'firmware' else [normal])
     for data_type in (1, 2, 3):
         settings.append(bytes((data_type, 0, 0, 0, 0)))
     header = bytes((2, 0, 0, ticks, 1, len(settings)))
     # The native serializer sends the normal list and diagnostic settings separately.
-    return (header + settings[0], header + b''.join(settings[1:]))
+    return (*(header + section for section in settings[:-3]), header + b''.join(settings[-3:]))
 
 
 def serialize_setting(data_type, rows):

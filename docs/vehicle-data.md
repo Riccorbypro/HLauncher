@@ -23,8 +23,17 @@ connection. It requests the original 54 native IDs plus the 43 remaining IDs in
 the matched SD firmware's B-CAN table: **97 distinct IDs**, including all 12
 unnamed table entries. Original masks, one-second interval and three diagnostic
 presets are preserved. Extra IDs use eight-byte full masks; actual DLC and
-availability are established only by received records. This expanded request
-has passed offline checks, not a live 97-ID radio test.
+availability are established only by received records. The initial combined
+97-ID list was rejected live with settings byte `0xCA`.
+SD firmware `Communication.exe` at `0xC3DD8` rejects an explicit list above
+70 entries (return 10). The inventory request therefore uses two normal
+sections (54 native + 43 extra) and three diagnostic sections, sent as three
+payloads of 685, 610 and 21 bytes. This split request was accepted live on
+December 1, 2026 (`02 00 C0`). The initial sample contained 36 normal IDs: the
+previous 32 plus `0x0AF87013`, `0x12F81013`, `0x12F95A50` and `0x12F95F57`.
+These are raw additions, not newly decoded API fields. Recording reported zero
+dropped events, and touch events continued to arrive; touch latency was not
+measured against a native-feed baseline.
 
 Open **Firmware** on this page for all 97 IDs, including never-received rows.
 Tap an entry for raw bytes, actual DLC, age, stale status, receipt and change
