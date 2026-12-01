@@ -23,3 +23,8 @@
 - Preserve the installed updater's system contract and state compatibility,
   including saved user data and rollback. Verify the upgrade and rollback from
   the current release before publishing a new release.
+
+## External plugins
+
+- Keep separately developed external plugins outside this repository. Do not
+  bundle them in HLauncher source, images, or signed update packages.

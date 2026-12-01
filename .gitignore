@@ -33,3 +33,10 @@ dist/
 
 # Generated Xcode tool caches
 /ios-hondalink-drive/com.apple.DeveloperTools/
+
+# Only built-in plugins belong in this checkout. External plugin projects stay outside it.
+/plugins/*/
+!/plugins/android-auto/
+!/plugins/carplay/
+!/plugins/obd/
+!/plugins/vehicle/
