@@ -114,3 +114,14 @@ All consumers keep independent freshness checks on the shared feed. Received
 timestamps establish the actual cadence; no consumer changes its interval or
 masks after startup. The one-second native interval replaces the unvalidated
 per-screen 100 ms reconfiguration requests.
+
+## Verified Civic Si readings
+
+The [2014 Civic Si compatibility record](vehicle-compatibility.md#live-telemetry-verified-on-the-2014-civic-si)
+and [complete 168-entry availability inventory](vehicle-live-2014-civic-si.json)
+record actual live findings from December 1, 2026. In particular, 30% cluster
+oil life was continuous, while B12 appeared and disappeared with the i-MID
+Maintenance info screen. Fresh raw maintenance flags changed with that screen;
+HLauncher kept the same accepted full subscription. A saved display value at
+boot is not proof of fresh receipt. The startup fix was installed persistently
+and verified after a real Pi reboot. Evidence and raw captures remain on OMV.
