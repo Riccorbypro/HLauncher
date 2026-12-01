@@ -52,10 +52,11 @@ def tile_color_values(name):
 class Preferences:
     def __init__(self, path=None):
         self.path = Path(path) if path else STATE_DIR / "settings.json"
+        # Local inventory-test default; restore False before general release.
         self.data = {"enabled": {}, "background": {}, "default_plugin": None, "tile_color": "Red", "custom_color": "#198B96",
                      "setup_complete": False, "setup_step": 0, "safety_notice_version": 0,
                      "safety_notice_app_version": "",
-                     "debug_mode": False, "show_clock": False, "ssh_enabled": False, "wifi_power": "off",
+                     "vehicle_firmware_probe": True, "debug_mode": False, "show_clock": False, "ssh_enabled": False, "wifi_power": "off",
                      "wifi_delay_boot": True, "vehicle_model": "auto", "vehicle_model_vin": None,
                      "layout_theme": "oem", "vehicle_hidden": [], "include_beta_updates": False, "development_branch": "develop", "source_updates": False,
                      "home_pages": [], "carplay_fps": CARPLAY_FRAME_RATES[0],
@@ -76,6 +77,7 @@ class Preferences:
             if isinstance(loaded.get('safety_notice_app_version'), str):
                 self.data['safety_notice_app_version'] = loaded['safety_notice_app_version']
             self.data['debug_mode'] = loaded.get('debug_mode', False) is True
+            self.data['vehicle_firmware_probe'] = loaded.get('vehicle_firmware_probe', True) is True
             self.data['show_clock'] = loaded.get('show_clock', False) is True
             self.data['projection_auto_launch'] = loaded.get('projection_auto_launch') is True
             from .vehicle_models import MODELS, normalize_vin

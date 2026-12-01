@@ -16,13 +16,47 @@ Vehicle data. Hardware tests → HondaLink vehicle data opens the same page.
   short session and stop it after testing. The existing capture storage limit
   still applies. `scripts/protocol_capture.py` summarizes recorded API values.
 
-At the first CAN-capable authenticated application connection, HLauncher sends
-exactly the original Connect SDK ALL subscription: 54 message IDs, 168 API
-entries, a one-second cyclic interval and three standard diagnostic presets.
-It keeps this configuration for the life of that connection. Opening Vehicle,
-Gauges, projection or diagnostics reads the shared cache; it does not replace
-or clear the radio's configuration. The experimental i-MID audio-switch probe
-is not included in this validated startup request.
+## Local inventory test branch
+
+This branch enables **all firmware IDs** by default for the next authenticated
+connection. It requests the original 54 native IDs plus the 43 remaining IDs in
+the matched SD firmware's B-CAN table: **97 distinct IDs**, including all 12
+unnamed table entries. Original masks, one-second interval and three diagnostic
+presets are preserved. Extra IDs use eight-byte full masks; actual DLC and
+availability are established only by received records. This expanded request
+has passed offline checks, not a live 97-ID radio test.
+
+Open **Firmware** on this page for all 97 IDs, including never-received rows.
+Tap an entry for raw bytes, actual DLC, age, stale status, receipt and change
+counts. Firmware names are labels, not confirmed bit decoders. The existing
+**All signals** page supplies decoded SDK values where known. Values are
+session-local; missing records are never substituted with zero or old data.
+
+**All firmware IDs: On/Off** saves `vehicle_firmware_probe`. Changes apply only
+at the next application connection or reboot. Switching it off restores the
+live-verified, byte-exact original 54-ID request. Opening pages or pressing
+Refresh never reconfigures an active connection: this radio accepts settings
+only once per authenticated connection. There is no automatic retry with an
+alternative request if the expanded request is rejected; turn the option off
+and reconnect to return to the native feed.
+
+Inventory testing starts the existing bounded protocol recorder before
+authentication, even when debug logging is off. Every received CAN batch logs
+raw records and known decoded values under `/var/lib/hlauncher/protocol-captures`.
+The recorder rotates at 8 MiB per file / 64 MiB total; retrieve captures promptly
+before they rotate. Explicitly stopping recording keeps it stopped until Start recording is pressed
+or HLauncher restarts. Captures may contain VIN/GPS.
+No extra per-frame disk I/O is added to the radio callback; the existing bounded
+background recording queue is used.
+
+At one-second intervals, 43 extra eight-byte records add at most 559 bytes per
+normal batch before padding, encryption and transport framing, **if each ID is
+emitted once per cycle**. Alias IDs can share firmware receive bits. This estimate
+is not a measured throughput limit or a touch-latency guarantee. Radio processing,
+Bluetooth fragmentation, diagnostic traffic and logging overhead still need a
+live A/B comparison against the native feed. Do not increase the test feed to
+10 Hz. The temporary 55-ID audio-switch test was accepted but emitted no
+`0x12F95757` records; accepting a request does not establish live availability.
 
 Diagnostic snapshots are logged separately and never replace normal live
 readings. The receiver sends diagnostic receipt acknowledgments only. Entries

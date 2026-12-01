@@ -5,6 +5,7 @@ from itertools import combinations
 import time
 from .vehicle_signals import SUBSCRIPTIONS, SESSION_PREFIX, MESSAGES, record_signals, ALIASES, GAUGE_API_IDS, EXTRA_SIGNALS, signal_subscriptions
 from .aes import decrypt as decrypt_body
+from .firmware_bcan import FRAMES, BY_ID as FIRMWARE_BCAN
 
 HONDALINK = 'jp.co.honda.rd.dispaudio.app.hondalink'
 GENERAL = 'jp.co.honda.rd.dispaudio.app.generals'
@@ -34,8 +35,8 @@ for count in range(1, len(SCOPE_GROUPS) + 1):
         SCOPED_API_IDS['_'.join(name for name, _ in groups)] = tuple(
             api for _, ids in groups for api in ids)
 SCOPED_API_IDS['vehicle'] = tuple(range(1, 169)) + tuple(row['api_id'] for row in EXTRA_SIGNALS)
-SCOPES = (*SCOPED_API_IDS, 'diagnostics')
-DIAGNOSTIC_SCOPES = ('diagnostics', 'vehicle')
+SCOPES = (*SCOPED_API_IDS, 'diagnostics', 'firmware')
+DIAGNOSTIC_SCOPES = ('diagnostics', 'vehicle', 'firmware')
 
 
 def diagnostic_subscriptions():
@@ -43,6 +44,11 @@ def diagnostic_subscriptions():
 
 
 def subscription_rows(scope, *, standard=False):
+    if scope == 'firmware':
+        native = {row['message_id'] for row in SUBSCRIPTIONS}
+        return (*SUBSCRIPTIONS, *(dict(message_id=mid, can_type=0, length=8,
+                                      mask='ffffffffffffffff')
+                                 for mid, _, _ in FRAMES if mid not in native))
     if scope == 'diagnostics':
         return diagnostic_subscriptions()
     if scope == 'vehicle':
@@ -159,9 +165,9 @@ def decode_records(payload, key=None, api_ids=None):
         layout = MESSAGES.get(mid)
         values = record_signals(mid, raw, api_ids) if data_type == 0 else {}
         fields = {alias: values[str(api_id)] for api_id, alias in ALIASES.items() if str(api_id) in values}
-        imid_switch = data_type == 0 and mid == IMID_AUDIO_SWITCH_ID
-        records.append(dict(can_id=mid, can_class=({'B-CAN':0, 'F-CAN':1, 'OTHER':2}[layout['canType']] if layout else 0 if imid_switch else None),
-            data_type=data_type, name=layout['name'] if layout else 'IMID_AUDIOSW' if imid_switch else 'Unknown message',
+        firmware = FIRMWARE_BCAN.get(mid) if data_type == 0 else None
+        records.append(dict(can_id=mid, can_class=({'B-CAN':0, 'F-CAN':1, 'OTHER':2}[layout['canType']] if layout else 0 if firmware else None),
+            data_type=data_type, name=layout['name'] if layout else firmware[1] if firmware else 'Unknown message',
             dlc=length, data=raw.hex(), fields=fields, signals=values,
             api_ids=list(api_ids) if api_ids is not None else None))
     if offset != len(body):raise ValueError('Trailing CAN record data')
@@ -191,10 +197,9 @@ class VehicleSubscription:
         return sid in self.keys and sid not in self.requests
 
     def request(self, sid, send, events, replies, now=None, protocol=None, scope='diagnostics', *, refresh=False):
-        # Always send the exact original Connect request FIRST, including when
-        # bootstrap/Home has no visible telemetry consumer yet. Extended masks,
-        # diagnostic probes and 10 Hz requests have not passed this live test.
-        scope = 'vehicle'
+        # Select once at authentication, before any consumer opens. The local
+        # inventory test preference selects firmware; other callers stay native.
+        scope = 'firmware' if scope == 'firmware' else 'vehicle'
         at=time.monotonic() if now is None else now
         if not self.needs_request(sid, scope, at, refresh=refresh):
             return
