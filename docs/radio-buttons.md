@@ -30,9 +30,33 @@ Unknown HFP observations retain command names only, with destinations withheld.
 AVRCP observations retain header/operation identifiers, not metadata contents.
 
 The stock steering-mode report is Honda message C1 with payload 00 01 64 MODE.
-Its numeric value appears in diagnostics. It is not a physical key event, and
-HLauncher does not transmit guessed mode-change requests. Value 0 was present in
-saved in-car logs; the meaning of that value has not been established.
+Its raw numeric value appears in diagnostics. It is a mode report, separate
+from physical key events and CAN subscriptions. HLauncher does not transmit
+guessed mode-change requests.
+
+On December 1, 2026 the owner held steering-wheel SOURCE + MENU and photographed
+the factory radio alternating between audio control mode and smartphone control
+mode. Both toast strings occur verbatim in the matched SD firmware. The saved
+capture contains raw mode transitions at 20:14:45 UTC (1), 20:14:54 UTC (0) and
+20:15:00 UTC (1), while normal CAN reception continued. Communication.exe
+`0x6EDF0 → 0xB9DDC → 0xB9970` forwards/reports the mode; `0x12BF44 → 0x1651C4`
+serializes `C1 00 01 64 MODE`. This is not an instruction to alter CAN settings.
+
+The original SDK exposes a steering-mode getter/listener and steering Up, Down,
+Left, Right and Enter key constants (38, 40, 37, 39, 13). Its key-action bridge
+emits DOM `keydown` events, supporting smartphone/app navigation as the intended
+control context. The public SDK mode enum is UNKNOWN=0, AUDIO=1, APP=2; its
+native conversion from raw wire 0/1 was not verified here. Do not assign public
+SDK enum meanings directly to the wire byte. No individual steering-key events
+were recorded in this session, so the mode toggle does not establish VOL+/VOL−
+delivery, its encoding or repeat behavior. HLauncher has no complete directional
+key navigation implementation yet.
+
+The separate HMIManager `0xDA610` steering-volume mode command belongs to
+`UIVoice_VoiceOutput` and its Honda NA subclass. Its relationship to the global
+SOURCE + MENU switch has not been established. Preserve this distinction when
+investigating volume support. Research exports and capture timeline are saved
+outside Git under `radio-research/steering-control-mode-2026-12-01` on OMV.
 
 CarPlay explicitly subscribes to next/previous, play/pause, play, pause, stop
 (pause), assistant, answer and end/reject and maps them to dongle commands.
