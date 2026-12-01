@@ -442,7 +442,8 @@ def projection_phone_status(ui, key, fallback):
     if not matches:
         return fallback
     labels = {'disconnecting':'Disconnecting', 'connecting':'Connecting',
-              'connected':'Connected', 'failed':'Connection failed', 'skipped':'Connection unchanged'}
+              'connected':'Connected', 'session_active':'Phone projection connected',
+              'failed':'Connection failed', 'skipped':'Connection unchanged'}
     reasons = {'busy':'Another connection attempt is running', 'not_paired':'Phone is not in the dongle paired list',
                'disconnect_send_failed':'Dongle rejected the disconnect request',
                'connect_send_failed':'Dongle rejected the connection request',

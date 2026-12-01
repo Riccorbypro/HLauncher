@@ -23,9 +23,9 @@ function fixture(favorite='') {
   await c.request(a,'manual');
   assert.deepEqual(sent.map(m=>m.type),[0x19,0x11]);
   assert.equal(events.at(-1).result,'connecting');
-  c.plugged();assert.equal(events.at(-1).result,'connecting');
   await c.observe({btMacAddr:b});assert.equal(events.at(-1).result,'connecting');
-  await c.observe({btMacAddr:a});assert.equal(events.at(-1).result,'connected');
+  await c.observe({btMacAddr:a});assert.equal(events.at(-1).result,'connecting');
+  c.plugged();assert.equal(events.at(-1).result,'connected');
   assert.ok(!JSON.stringify(events).includes(a));
   assert.ok(!JSON.stringify(events).includes(b));
 }
@@ -34,9 +34,9 @@ function fixture(favorite='') {
   await c.observe({DevList:[{id:a},{id:b}],btMacAddr:b});c.plugged();
   await c.request(a,'switch');assert.deepEqual(sent.map(m=>m.type),[0x0f]);
   assert.equal(events.at(-1).result,'disconnecting');
+  c.plugged();assert.equal(events.at(-1).result,'disconnecting');
   await c.unplugged();assert.deepEqual(sent.map(m=>m.type),[0x0f,0x19,0x11]);
-  await c.observe({btMacAddr:b});c.plugged();assert.equal(events.at(-1).result,'connecting');
-  await c.observe({btMacAddr:a});assert.equal(events.at(-1).result,'connected');
+  await c.observe({btMacAddr:a});c.plugged();assert.equal(events.at(-1).result,'connected');
 }
 {
   const {controller:c,sent,events,advance}=fixture(a);
@@ -76,7 +76,25 @@ function fixture(favorite='') {
   const {controller:c,events}=fixture();
   await c.observe({DevList:[{id:a}],btMacAddr:a});
   await c.request(a,'stale-identity');c.plugged();
-  assert.equal(events.at(-1).result,'connecting');
-  await c.observe({btMacAddr:a});assert.equal(events.at(-1).result,'connected');
+  assert.equal(events.at(-1).result,'session_active');
+  assert.equal(c.pending,null);
+  await c.observe({btMacAddr:a});assert.equal(events.at(-1).result,'session_active');
 }
-console.log('PASS: targeted phone wire format, peer confirmation, switching, favorite policy, timeout and stale USB cancellation');
+for(const automatic of [false,true]) {
+  const {controller:c,events,sent,advance}=fixture();
+  await c.observe({DevList:[{id:a},{id:b}]});
+  await c.request(a,'missing-identity',automatic);
+  c.plugged();assert.equal(events.at(-1).result,'session_active');
+  assert.equal(c.peer,'');assert.equal(c.pending,null);
+  advance(45001);assert.equal(events.at(-1).result,'session_active');
+  assert.deepEqual(sent.map(m=>m.type),[0x19,0x11]); // No timeout fallback over an active session.
+  await c.request(b,'retry');assert.equal(events.at(-1).result,'disconnecting');
+}
+{
+  const {controller:c,events}=fixture();
+  await c.observe({DevList:[{id:a},{id:b}]});
+  await c.request(a,'different-peer');await c.observe({btMacAddr:b});c.plugged();
+  assert.equal(events.at(-1).result,'session_active'); // Show it, but do not verify the selected peer.
+  assert.equal(c.peer,b);assert.equal(c.pending,null);
+}
+console.log('PASS: phone selection, session handoff without identity, switching, favorite policy, timeout and stale USB cancellation');

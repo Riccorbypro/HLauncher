@@ -122,6 +122,7 @@ class CarplayHDMI:
         self.stop_event = threading.Event()
         self.frame = None
         self.phone_connected = False
+        self.phone_session = 0
         self.adapter_info = AdapterInfo()
         self.phone_connection = {}
         self.last_decoded_at = None
@@ -388,6 +389,7 @@ class CarplayHDMI:
                                      for phone in self.adapter_info.phone_reports()],
                 "phone_connection": dict(self.phone_connection),
                 "phone_connected": self.phone_connected,
+                "phone_session": self.phone_session,
                 "adapter_branding": self.adapter_branding,
                 "adapter_branding_request_id":self.adapter_branding_request_id,
                 "adapter_branding_error":self.adapter_branding_error,
@@ -464,6 +466,8 @@ class CarplayHDMI:
             return
         with self.lock:
             self.phone_connected = kind == 'phone_connected'
+            if self.phone_connected:
+                self.phone_session += 1
             if not self.phone_connected:
                 self.connection_epoch += 1
                 self.last_decoded_at = None
