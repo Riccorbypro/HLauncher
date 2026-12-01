@@ -6,20 +6,18 @@ remain in the repository for development.
 The renderer supports engine RPM, coolant temperature (°F), accelerator pedal position (%),
 intake air temperature (°F), barometric pressure (native units), and VTEC ON/OFF.
 Missing, unsupported or stale readings show a dash; received zero remains zero.
-All six use HondaLink. BLE code is retained for adapter tools but is inactive
+The gauges use HondaLink. BLE code is retained for adapter tools but is inactive
 on this page. Barometric pressure units still need vehicle verification.
 
-The head-unit subscription follows the visible consumer:
-- Gauges: only the six displayed fields, across CAN IDs 0x17C, 0x320, 0x324,
-  0x454, 0x12F85050 and 0x12F85150, with signal-specific masks.
-  No VIN, location, DTC or freeze-frame presets are requested in gauge mode.
-- Vehicle-data diagnostics: original full 168-entry subscription, at one second.
-- Other pages: no telemetry subscription; leaving a consumer sends an empty
-  receive-settings list to clear the previous subscription.
+HLauncher configures the original full 54-message / 168-API SDK feed once at
+HondaLink authentication, at a one-second interval. Gauges read that cache;
+opening or leaving the page does not send new CAN settings. The stock Civic
+rejects replacement settings as Already Received. The former per-screen
+100 ms (10 Hz) requests therefore did not establish a working 10 Hz feed.
 
-Gauge mode targets a 100 ms interval (10 Hz). The requested interval does not
-establish the radio's achieved rate; received timestamps remain the evidence.
-Gauge snapshots are handed off at up to 30 Hz only on this page.
+Intake-temperature and VTEC extension masks are outside this validated request;
+those readings remain unavailable. Snapshot IPC can update at up to 30 Hz,
+which does not create additional vehicle samples.
 The renderer targets 30 FPS. RPM eases toward received targets with a 25 ms response constant; other
 needles use 60 ms; displayed numbers remain the latest actual sample. There is
 no extrapolation. Missing/stale readings are cleared immediately.
