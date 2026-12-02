@@ -24,6 +24,18 @@ profile. Display and parking status use the radio's normal app exchange.
 Opening or closing Apps keeps the Bluetooth bond and restarts only the
 necessary app exchange.
 
+## All-at-once startup trial
+
+Set `HLAUNCHER_CARHOME_ALL_STARTUP=1` in `/etc/hlauncher.env` to try one
+normal-data request for all 49 ordinary B-CAN and F-CAN messages from
+the native SDK list. The request excludes the five virtual records and
+unions in the CR-Z's startup masks, including intake-air temperature.
+After acceptance, page changes use the same feed. The existing scan
+ledger stays available. An explicit rejection tries the previous
+startup profile and then its existing two-core-ID fallback if needed.
+Remove the all-startup setting to select the previous strategy directly.
+The all-at-once profile needs a physical CR-Z test.
+
 ## Optional capability scan
 
 Set `HLAUNCHER_CARHOME_CAN_SCAN=1` in `/etc/hlauncher.env` to opt in.

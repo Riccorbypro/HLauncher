@@ -17,6 +17,7 @@ CARHOME_CORE_API_IDS = (37, 44, 152)
 CARHOME_CORE_CAN_IDS = frozenset((0x158, 0x12F85050))
 CARHOME_TEMPERATURE_API_IDS = (40, 1002)
 CARHOME_SCAN_FLAG = 'HLAUNCHER_CARHOME_CAN_SCAN'
+CARHOME_ALL_STARTUP_FLAG = 'HLAUNCHER_CARHOME_ALL_STARTUP'
 
 # Stock Civic Diag.exe reads eight bytes for IMID_AUDIOSW (0x12F95757).
 # Keep the raw probe out of the recovered SDK inventory and the gauge feed.
@@ -268,7 +269,7 @@ class VehicleSubscription:
         if (previous['scope'] == 'off') != (scope == 'off'):
             return age >= .35
         # Keep the accepted Pioneer feed across UI scope changes.
-        return (age >= .35 and previous['carhome_profile'] in ('startup', 'auto_scan')
+        return (age >= .35 and previous['carhome_profile'] in ('all_startup', 'startup', 'auto_scan')
                 and previous['status'] == 'rejected')
 
     def carhome_rows(self, scope, previous, events):
@@ -280,6 +281,11 @@ class VehicleSubscription:
             return rows, api_ids, 'core', None
         rows = (*rows, *signal_subscriptions(CARHOME_TEMPERATURE_API_IDS), ILLUMINATION_SUBSCRIPTION)
         api_ids = (*api_ids, *CARHOME_TEMPERATURE_API_IDS, *ILLUMINATION_API_IDS)
+        all_rejected = (previous and previous['carhome_profile'] == 'all_startup'
+                        and previous['status'] == 'rejected')
+        if getenv(CARHOME_ALL_STARTUP_FLAG) == '1' and not all_rejected:
+            rows, api_ids = merge_carhome_probe(rows, api_ids, CARHOME_CAN_PROBE_SOURCES.values())
+            return rows, api_ids, 'all_startup', None
         if getenv(CARHOME_SCAN_FLAG) == '1':
             scan = self.select_carhome_scan(rows, events)
             if scan is not None:
