@@ -6,6 +6,32 @@ import re
 import subprocess
 
 
+BOOT_ENV = """# HLauncher overrides for this BTT Pi 2 image.
+# Uncomment or add NAME=value settings, save as plain text, and reboot the Pi.
+# Settings here take priority over /etc/hlauncher.env.
+#
+# HLAUNCHER_VGATE_AUTOCONNECT=1
+# HLAUNCHER_CARHOME_ALL_STARTUP=0
+# HLAUNCHER_CARHOME_CAN_SCAN=1
+"""
+BOOT_ENV_UNITS = (
+    'hlauncher', 'hlauncher-connect', 'hlauncher-firstboot', 'hlauncher-pairing', 'hlauncher-recovery',
+)
+BOOT_ENV_DROP_IN = '25-btt-boot-env.conf'
+BOOT_ENV_UNIT = '[Unit]\nAfter=boot.mount\n\n[Service]\nEnvironmentFile=-/boot/hlauncher.env\n'
+
+
+def boot_environment(root: Path) -> None:
+    """Expose optional settings on FAT while leaving Linux defaults in place."""
+    settings = root / 'boot/hlauncher.env'
+    if not settings.exists():
+        settings.write_text(BOOT_ENV, encoding='ascii')
+    for unit in BOOT_ENV_UNITS:
+        directory = root / f'etc/systemd/system/{unit}.service.d'
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / BOOT_ENV_DROP_IN).write_text(BOOT_ENV_UNIT, encoding='ascii')
+
+
 def boot_config(text: str) -> str:
     token = 'video=HDMI-A-1:720x480-16@60D'
     lines = text.splitlines()
@@ -62,6 +88,7 @@ def prepare(root: Path, country: str) -> None:
     (root / 'etc/hlauncher.env').write_text(
         'HLAUNCHER_RADIO_ADDRESS=00:00:00:00:00:00\nHLAUNCHER_LOG_DIR=/var/log/hlauncher\n'
         'HLAUNCHER_BOARD=btt-pi2\nHLAUNCHER_WIFI_COUNTRY=' + country + '\n')
+    boot_environment(root)
     (root / 'etc/modprobe.d/hlauncher-country.conf').write_text('options cfg80211 ieee80211_regdom=' + country + '\n')
     dns = root / 'etc/NetworkManager/dnsmasq-shared.d'
     dns.mkdir(parents=True, exist_ok=True)

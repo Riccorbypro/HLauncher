@@ -37,6 +37,16 @@ power. Raspberry Pi storage protection and signed Pi 4 image updates require
 the Pi 4 image layout. Wi-Fi and SSH start off. See [onboarding](onboarding.md)
 for pairing, recovery and explicit owner SSH activation.
 
+## Edit settings from Windows
+
+Open `hlauncher.env` on the card’s FAT boot volume. To enable automatic
+Vgate connection on a CarHome build, remove the leading `#` from
+`HLAUNCHER_VGATE_AUTOCONNECT=1`. Save the file as plain text under the
+same name and reboot the Pi. The five HLauncher services that use the
+environment read `/etc/hlauncher.env` first and `/boot/hlauncher.env`
+second. A setting in the boot file takes precedence. Keep private
+settings in the Linux file.
+
 ## Install on an existing BTT Bookworm system
 
 Use the BTT minimal Bookworm ARM64 system. Keep the vendor device tree and
