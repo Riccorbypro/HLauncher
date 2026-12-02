@@ -23,6 +23,7 @@ for ident,name,mid,signal,bits,shift,factor,offset,kind in (
     (1006,'MAINTENANCE_RESULT_RAW',0x12f96750,'C_MAINT_RESULT',2,36,1,0,'INT32'),
     (1007,'MAINTENANCE_DISPLAY_CONDITION_RAW',0x12f96750,'C_I_DISPLAY_CONDITION_MAINT',4,20,1,0,'INT32'),
     (1008,'MAINTENANCE_VEHICLE_CONDITION_RAW',0x12f96750,'C_I_CAR_CONDITION_MAINT',1,19,1,0,'BOOLEAN'),
+    (1009,'CLUSTER_ODOMETER_RAW',0x12f95f50,'C_DISPLAY_ODO',20,0,1,0,'INT32'),
     *((1010+i, f'MAINTENANCE_ITEM_{item}_APPLIED', 0x12f96750, f'C_MAINT_ITEM_{item}_APPLIED',
        1, 11-i, 1, 0, 'BOOLEAN') for i, item in enumerate('AB0123456789'))):
     m=MESSAGES[mid]
@@ -38,7 +39,7 @@ for info in (*SIGNALS,*EXTRA_SIGNALS):
 
 # Only annotate units established by the corresponding native field/layout.
 # Unannotated values retain their SDK conversion and display as native units.
-UNITS = {40:'°C', 42:'%', 44:'rpm', 77:'°C', 113:'°', 132:'cycles', 152:'km/h', 167:'%', 1002:'°C'}
+UNITS = {40:'°C', 44:'rpm', 113:'°', 132:'cycles', 152:'km/h', 167:'%', 1002:'°C'}
 LABELS = {40:'Coolant temperature', 44:'Engine RPM', 152:'Vehicle speed',
           167:'Accelerator pedal position'}
 ALIASES = {40:'coolant_temperature_c', 44:'engine_rpm'}
@@ -66,8 +67,11 @@ def decode_value(info, source, raw):
     return value
 
 
-def speed_field_present(source, byte_count):
-    # Variable-length records may omit trailing bytes. Zero padding must not create a speed reading.
+def field_present(source, byte_count):
+    # Omitted trailing bytes are unknown, including Minder flags and mileage.
+    # Padding them would turn a partial record into a false zero/False reading.
+    if 'signal' not in source:
+        return byte_count >= source['length']
     return byte_count * 8 >= source['length'] * 8 - source['trailing_offset']
 
 
@@ -75,7 +79,7 @@ def record_signals(mid, raw, api_ids=None):
     return {str(info['api_id']): decode_value(info, source, raw)
             for info, source in BY_MESSAGE.get(mid, ())
             if ((api_ids is None and info['api_id'] <= 168) or (api_ids is not None and info['api_id'] in api_ids))
-            and (info['api_id'] != 152 or speed_field_present(source, len(raw)))}
+            and field_present(source, len(raw))}
 
 
 GAUGE_API_IDS = (44,40,167,1002,12,1003)
@@ -132,7 +136,7 @@ class SignalCache:
                     if source['trailing_offset'] < missing_bits:
                         continue
                 if record and record.get('api_ids') is not None and info['api_id'] not in record['api_ids']:continue
-                if record and info['api_id'] == 152 and not speed_field_present(source, len(record['data']) // 2):
+                if record and not field_present(source, len(record['data']) // 2):
                     continue
                 if record and (selected is None or record['at']-selected[0]['at'] > 30):
                     selected = (record, source)

@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.hlauncher.mirror.test">
+  <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
+  <queries><package android:name="com.andrerinas.headunitrevived" /></queries>
+  <application android:label="HDMI integration tests" android:theme="@android:style/Theme.Material.NoActionBar">
+    <activity android:name="dev.hlauncher.mirror.test.ExternalActivity" android:exported="true" android:resizeableActivity="true" />
+  </application>
+  <instrumentation android:name="dev.hlauncher.mirror.HdmiReplay" android:targetPackage="dev.hlauncher.mirror" />
+</manifest>

@@ -119,6 +119,43 @@ class CarplayAudio(unittest.TestCase):
         carplay.receive_state(dict(state='phone_disconnected'))
         self.assertNotIn('call', carplay.voice_snapshot())
 
+    def test_both_dongle_phone_modes_forward_caller_state_and_call_audio(self):
+        from hlauncher.control_protocols import HfpProjection, hfp_request
+        for phone_type in (3, 5):  # CarPlay and Android Auto use the same dongle bridge.
+            with self.subTest(phone_type=phone_type):
+                received = []
+                carplay = backend.CarplayHDMI(audio=lambda *args, **kw: received.append((args, kw)) or True)
+                carplay.proc = SimpleNamespace(poll=lambda: None)
+                carplay.receive_state(dict(state='phone_connected', phone_type=phone_type))
+                radio = HfpProjection()
+                radio.configure(b'AT+CLIP=1')
+                radio.update({})
+                details = dict(phase='incoming', name='Test Caller', number='+15550100', incoming=True)
+                carplay.receive_state(dict(state='projection_call', call=details))
+                ringing = carplay.voice_snapshot()
+                self.assertFalse(ringing['call_audio'])
+                self.assertEqual(ringing['call'], details)
+                self.assertIn('+CLIP: "+15550100",145,,,"Test Caller"', radio.update(ringing))
+                self.assertIn('1,1,4,0,0', hfp_request(b'AT+CLCC', ringing)[0][0])
+                details = dict(details, phase='active')
+                carplay.receive_state(dict(state='projection_call', call=details))
+                # Metadata can establish the call even before the audio-start notification.
+                self.assertTrue(carplay.voice_snapshot()['call_audio'])
+                carplay.receive_state(dict(state='projection_voice', fields=dict(call_audio=True, siri=False, recording=True)))
+                carplay.receive_state(dict(state='audio_control', command=4, audio_type=2))
+                pcm = bytes(640)
+                carplay.forward_audio(struct.pack('<IIf', 5, 2, 1.0) + pcm)
+                self.assertEqual(received, [((pcm, 16000, 1, 2), dict(voice=True))])
+                self.assertIn('+CIEV:2,1', radio.update(carplay.voice_snapshot()))
+                # A stream stop must not discard an ongoing call's identity.
+                carplay.receive_state(dict(state='projection_voice', fields=dict(call_audio=False, siri=False, recording=False)))
+                self.assertEqual(carplay.voice_snapshot()['call'], details)
+                carplay.receive_state(dict(state='projection_call', call={}))
+                self.assertIn('+CIEV:2,0', radio.update(carplay.voice_snapshot()))
+                self.assertEqual(hfp_request(b'AT+CLCC', carplay.voice_snapshot())[0], ('OK',))
+                carplay.receive_state(dict(state='phone_disconnected'))
+                self.assertNotIn('call', carplay.voice_snapshot())
+
     def test_bad_bridge_packet_wakes_consumer(self):
         self.reader = backend.BridgePackets(self.input, self.stop, lambda _: None,
                                             lambda _: None, video=self.video)

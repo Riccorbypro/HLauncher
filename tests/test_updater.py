@@ -464,17 +464,20 @@ class ReleaseImage(unittest.TestCase):
             try:
                 ui.updates_page()
                 with patch('hlauncher.update_client.request_channel') as check:
-                    ui.actions[1][1]()
+                    next(callback for box, callback in ui.actions if box[:2] == (368,304))()
                     check.assert_called_once_with('check', None)
-                for index,operation in ((2,'install'),(3,'rollback')):
-                    ui.actions[index][1]()
+                for operation in ('install','rollback'):
+                    if operation == 'rollback':ui.update_options_page()
+                    position = (24,304) if operation == 'install' else (24,128)
+                    next(callback for box, callback in ui.actions if box[:2] == position)()
                     if operation == 'install':
                         self.assertEqual(ui.mode, 'update_confirm')
                         self.assertFalse((folder/'update-request.json').exists())
                         next(callback for _, callback in ui.actions if callback == ui.confirm_update)()
                     self.assertEqual(updater.read(folder/'update-request.json'),dict(operation=operation))
                     (folder/'update-request.json').unlink()
-                self.assertEqual(ui.mode,'updates')
+                self.assertEqual(ui.mode,'update_options')
+                ui.actions[0][1]();self.assertEqual(ui.mode,'updates')
                 ui.actions[0][1]();self.assertEqual(ui.mode,'system_settings')
             finally:ui.close()
 
@@ -493,12 +496,13 @@ class ReleaseImage(unittest.TestCase):
                     stable_return=True, message='Update available'))
                 uploader.updates_page()
                 self.assertFalse(prefs.data['include_beta_updates'])
-                uploader.actions[2][1]()
+                next(callback for box, callback in uploader.actions if box[:2] == (24,304))()
                 self.assertEqual(uploader.confirm_update_version, '1.1.0')
                 self.assertTrue(uploader.confirm_stable_return)
                 with patch('hlauncher.update_client.request_channel') as request:
                     uploader.confirm_update()
                     request.assert_called_once_with('install', '1.1.0')
+                uploader.update_settings_page()
                 next(callback for _, callback in uploader.actions if callback == uploader.toggle_beta_updates)()
                 self.assertTrue(Preferences(prefs.path).data['include_beta_updates'])
                 uploader.install_update()
@@ -534,7 +538,9 @@ class ReleaseNotes(unittest.TestCase):
             updater.atomic(folder/'update-status.json',info)
             ui=Launcher(framebuffer=Display(),preferences=Preferences(folder/'settings.json'),manifests={})
             try:
-                ui.updates_page();ui.actions[2][1]()
+                ui.updates_page()
+                ui.install_update()
+                next(callback for _, callback in ui.actions if callback == ui.release_notes_page)()
                 self.assertEqual(ui.mode,'update_notes')
                 self.assertEqual(ui.release_notes_info['notes_version'],'1.1.0')
                 ui.actions[1][1]();self.assertEqual(ui.update_notes_index,1)

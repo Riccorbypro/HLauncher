@@ -57,8 +57,9 @@ class ProjectionPhoneStatus : public oa::service::IService,
                         bool held = state == Status::ON_HOLD;
                         call = {{"phase", incoming ? "incoming" : held ? "held" : "active"},
                                 {"name", projectionText(entry.caller_id())},
-                                {"number", projectionText(entry.caller_number())}};
-                        if (incoming || held) call["incoming"] = incoming;
+                                {"number", projectionText(entry.caller_number())},
+                                {"multiparty", state == Status::CONFERENCED}};
+                        if (incoming) call["incoming"] = true;
                         if (!held) break;
                     }
                     out.json({{"state", "projection_call"}, {"call", call}});

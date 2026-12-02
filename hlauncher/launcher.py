@@ -30,7 +30,13 @@ class Launcher:
         protocol_diagnostics=None,
     ):
         self.event = event
-        self.fb = framebuffer or Framebuffer(event)
+        from .ui.update_notification import NotificationDisplay
+        from .startup_updates import StartupCheck
+        self.startup_check = StartupCheck()
+        self.update_notification = None
+        self.notification_pressed = None
+        self.touch_active = False
+        self.fb = NotificationDisplay(framebuffer or Framebuffer(event))
         self.fb.open()
         self.prefs = preferences or Preferences()
         from .themes import Themes
@@ -91,9 +97,11 @@ class Launcher:
         self.vehicle_refresh_serial = 0
         self.vehicle_refresh_at = float('-inf')
         self.host.projection_night_mode = self.projection_night_mode
+        self.steering_marker_index = 0
         self.protocol_page = 0
         self.integration_tab = 'Display'
         self.request_hondalink_display_test = None
+        self.vehicle_frame_id = None
         self.vehicle_data_tab = 0
         self.vehicle_signal_id = 44
         self.protocol_marker_index = 0
@@ -323,6 +331,72 @@ class Launcher:
         self.press = None
         self.banner = ''
         self.draw()
+
+    def update_settings_page(self):
+        self.mode = 'update_settings'
+        self.press = None
+        self.banner = ''
+        self.draw()
+
+    def update_options_page(self):
+        self.mode = 'update_options'
+        self.press = None
+        self.banner = ''
+        self.draw()
+
+    def toggle_startup_updates(self):
+        key = 'startup_update_checks'
+        previous = self.prefs.data[key]
+        self.prefs.data[key] = not previous
+        try:
+            self.prefs.save(force={key})
+        except OSError:
+            self.prefs.data[key] = previous
+            self.banner = 'Could not save startup check preference'
+        self.draw()
+
+    def refresh_update_notification(self):
+        allowed = self.protocols.parked_for_setup()
+        self.notification_update_allowed = allowed
+        self.fb.notification(self.update_notification, self.notification_pressed, allow_update=allowed)
+
+    def dismiss_update_notification(self, review=False):
+        if review and not self.protocols.parked_for_setup():
+            self.notification_pressed = None
+            self.refresh_update_notification()
+            return
+        self.update_notification = None
+        self.notification_pressed = None
+        self.fb.notification()
+        self.press = self.pressed_box = None
+        if review:
+            # Normal navigation/draw enforces the existing parking gate.
+            self.updates_page()
+
+    def notification_touch(self, action, point):
+        from .ui.update_notification import LATER, UPDATE
+        from .ui.chrome import scale_bounds
+        inside = None
+        for box in (LATER, UPDATE):
+            if box == UPDATE and not self.protocols.parked_for_setup():
+                continue
+            left, top, right, bottom = scale_bounds(box, (self.fb.w, self.fb.h))
+            if point and left <= point[0] < right and top <= point[1] < bottom:
+                inside = box
+                break
+        if action == 'down':
+            self.notification_pressed = inside
+            self.refresh_update_notification()
+        elif action == 'move' and inside != self.notification_pressed:
+            self.notification_pressed = None
+            self.refresh_update_notification()
+        elif action in ('up', 'unused'):
+            pressed = self.notification_pressed
+            self.notification_pressed = None
+            if pressed and (inside == pressed or point is None):
+                self.dismiss_update_notification(review=pressed == UPDATE)
+            else:
+                self.refresh_update_notification()
 
     def release_notes_page(self):
         from .update_client import status
@@ -838,6 +912,8 @@ class Launcher:
     def request_projection_phone(self, key):
         request = self.host.connect_phone(key)
         self.projection_phone_request = (key, request, time.monotonic()+45)
+        worker = self.host.workers.get('carplay')
+        self.projection_phone_session = (worker, getattr(worker, 'metrics', {}).get('phone_session', 0))
 
     def start_projection(self, engine):
         self.projection_auto_native = False
@@ -984,6 +1060,17 @@ class Launcher:
         self.protocol_page = page
         self.draw()
 
+    def clear_steering_test(self):
+        self.protocols.clear_steering()
+        self.draw()
+
+    def mark_steering_test(self):
+        labels = ('Mode via SOURCE + MENU', 'VOL− held', 'Release', 'VOL+ held',
+                  'Release', 'SOURCE', 'Left', 'Right', 'MENU', 'Test complete')
+        self.protocols.marker('Steering: ' + labels[self.steering_marker_index % len(labels)])
+        self.steering_marker_index += 1
+        self.draw()
+
     def set_integration_tab(self, tab):
         self.integration_tab = tab
         self.draw()
@@ -1013,6 +1100,17 @@ class Launcher:
 
     def vehicle_tab(self, tab):
         self.vehicle_data_tab = tab
+        self.draw()
+
+    def vehicle_frame_select(self, ident=None):
+        self.vehicle_frame_id = ident
+        self.draw()
+
+    def toggle_vehicle_firmware_probe(self):
+        if not self.prefs.data['debug_mode']:
+            return
+        self.prefs.data['vehicle_firmware_probe'] = not self.prefs.data.get('vehicle_firmware_probe', False)
+        self.prefs.save()
         self.draw()
 
     def vehicle_select(self, api_id):
@@ -1072,6 +1170,31 @@ class Launcher:
             self.banner = ('Restart' if action=='reboot' else 'Shutdown')+' failed; Pi is still running.'
             self.event(state='system_'+action+'_failed', error=str(exc))
             self.draw()
+
+    def diagnostic_export_page(self):
+        if not hasattr(self, 'diagnostic_exporter'):
+            from .diagnostic_export import Exporter
+            self.diagnostic_exporter = Exporter(self.prefs.path.parent)
+        self.mode = 'diagnostic_export'
+        self.press = self.pressed_box = None
+        self.banner = ''
+        self.diagnostic_export_revision = -1
+        info, _ = self.diagnostic_exporter.snapshot()
+        if info['phase'] in ('idle','choose'):self.diagnostic_exporter.refresh()
+        self.draw()
+
+    def refresh_export_drives(self):
+        self.diagnostic_exporter.refresh()
+        self.draw()
+
+    def export_diagnostics(self, token):
+        if not self.protocols.parked_for_setup():
+            self.draw()
+            return
+        runtime = self.diagnostic_runtime()
+        runtime['projection'] = {ident:dict(worker.metrics) for ident,worker in self.host.workers.items() if ident in PROJECTIONS}
+        self.diagnostic_exporter.export(token, runtime)
+        self.draw()
 
     def diagnostic_runtime(self):
         playback = self.audio.playback
@@ -1482,10 +1605,14 @@ class Launcher:
             from .ui.release_notes import draw_launcher
             draw_launcher(self)
             return
+        if self.mode == 'diagnostic_export':
+            from .ui.diagnostic_export import draw_launcher
+            draw_launcher(self)
+            return
         if self.mode == 'plugin_manager':
             self.plugin_manager.draw()
             return
-        if self.mode in ('updates', 'update_confirm', 'development_branches'):
+        if self.mode in ('updates', 'update_confirm', 'development_branches', 'update_settings', 'update_options'):
             from .ui.updates import draw_launcher
             draw_launcher(self)
             return
@@ -1635,6 +1762,10 @@ class Launcher:
         if point:
             self.last_xy = point
         action = primary["action"]
+        self.touch_active = any(c.get('action') in ('down', 'move') for c in touch.get('contacts', []))
+        if self.update_notification:
+            self.notification_touch(action, point)
+            return
         if self.mode == 'parking_status':
             self.update_buttons(action, point)
             return
@@ -1775,6 +1906,20 @@ class Launcher:
                     self.draw()
                 elif self.mode == 'plugin' and self.has_frame and self.camera_frame is not None:
                     self.draw_camera()
+        if (self.update_notification and self.protocols.parked_for_setup() != self.notification_update_allowed):
+            self.notification_pressed = None
+            self.refresh_update_notification()
+        self.startup_check.tick(self, now)
+        if (self.startup_check.pending and not self.update_notification and not self.touch_active
+                and self.press is None and self.mode not in ('safety_notice', 'onboarding', 'shutdown_pending',
+                                                            'updates', 'update_confirm', 'update_settings', 'update_options', 'hdmi_test')):
+            from .startup_updates import newer_offer
+            from .update_client import status
+            candidate = newer_offer(status(self.prefs.path.parent), self.prefs.data)
+            self.startup_check.pending = None
+            if candidate:
+                self.update_notification = candidate
+                self.refresh_update_notification()
         waiting_projection = (self.mode == "plugin" and self.host.active in ('carplay','android-auto')
                               and not self.has_frame)
         if (self.mode not in ("plugin","shutdown_pending") or waiting_projection) and time.strftime('%Y-%m-%d %H:%M') != getattr(self, 'home_clock', None):
@@ -1787,7 +1932,7 @@ class Launcher:
                 from .storage import status
                 self.storage_info = status()
             threading.Thread(target=inspect_storage,daemon=True).start()
-        if self.mode in ('onboarding','system_settings','recovery_settings','hotspot_settings','wifi_power_settings','storage_confirm','updates','development_branches','update_notes','adapter_branding','adapter_info','phone_projection','projection_phones','projection_phone','ssh_settings'):
+        if self.mode in ('onboarding','system_settings','recovery_settings','hotspot_settings','wifi_power_settings','storage_confirm','updates','update_settings','update_options','development_branches','update_notes','adapter_branding','adapter_info','phone_projection','projection_phones','projection_phone','ssh_settings'):
             if time.monotonic()-getattr(self,'setup_redraw',0)>1:
                 self.setup_redraw=time.monotonic()
                 if self.mode=='updates' and self.banner=='Requested':self.banner=''
@@ -1813,8 +1958,19 @@ class Launcher:
         if self.mode == 'home' and self.projection_tile() != previous_projection_tile:
             self.draw()
         if self.mode == 'phone_projection':
+            carplay = self.host.workers.get('carplay')
+            attempt = getattr(carplay, 'metrics', {}).get('phone_connection', {})
+            request = getattr(self, 'projection_phone_request', None)
+            baseline = getattr(self, 'projection_phone_session', None)
+            new_session = (baseline and baseline[0] is carplay
+                and getattr(carplay, 'metrics', {}).get('phone_session', 0) > baseline[1])
+            selected_session = (request and request[0] == self.projection_device_key
+                and (new_session or (attempt.get('request_id') == request[1]
+                                     and attempt.get('result') in ('connected', 'session_active')))
+                and (getattr(carplay, 'video_available', False)
+                     or getattr(carplay, 'metrics', {}).get('phone_connected') is True))
             if (self.projection_devices_open and self.projection_device_key is not None
-                    and self.projection_device_key in self.host.projection_phones.live):
+                    and (self.projection_device_key in self.host.projection_phones.live or selected_session)):
                 self.projection_devices_open = False
             connected = next((ident for ident, worker in self.host.workers.items()
                 if ident in PROJECTIONS and (getattr(worker, 'video_available', False)
@@ -1895,6 +2051,9 @@ class Launcher:
         if self.mode in ('debug_inputs','debug_audio','debug_volume') and now-self.debug_redraw >= .05:
             self.debug_redraw = now
             self.draw()
+        if self.mode == 'diagnostic_export':
+            _, revision = self.diagnostic_exporter.snapshot()
+            if revision != self.diagnostic_export_revision:self.draw()
         if self.mode == 'diagnostics':
             _, revision, _ = self.diagnostics.snapshot()
             if revision != self.diagnostic_revision:self.draw()

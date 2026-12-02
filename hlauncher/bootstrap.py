@@ -15,6 +15,8 @@ class BootstrapLauncher:
         self.event, self.protocols = event, protocols
         self.state = state or SetupState()
         self.factory = factory
+        from .config import Preferences
+        self.vehicle_preferences = Preferences()
         self.ui = None
         self.inputs = QuietInputs()
         self.session = {}
@@ -58,6 +60,9 @@ class BootstrapLauncher:
     def launch(self, app_id): return self.open().launch(app_id)
 
     def vehicle_scope(self):
+        prefs = getattr(self.ui, 'prefs', None) if self.ui is not None else getattr(self, 'vehicle_preferences', None)
+        if prefs is not None and prefs.data.get('vehicle_firmware_probe') is True:
+            return 'firmware'
         if self.ui is None:return 'identity'
         if self.ui.mode=='protocol_tests' and self.ui.protocol_page==1:return 'diagnostics'
         from .projection import PROJECTIONS

@@ -6,6 +6,7 @@ import shutil
 import tarfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 import test_updater as fixtures
 from hlauncher import updater,source_updates as source
 from hlauncher.channel_updates import ChannelService,ChannelInstaller
@@ -54,6 +55,31 @@ class SourceUpdates(unittest.TestCase):
         self.assertTrue(updater.read(installed/'release.json')['unsigned'])
         generated=installed/'app/hlauncher/source_updater_overlay.py'
         compile(generated.read_text(),str(generated),'exec')
+        for name in ('startup_updates.py','ui/updates.py'):
+            self.assertTrue((installed/'app/hlauncher'/name).is_file())
+        namespace = dict(__name__='hlauncher._overlay_fixture', __package__='hlauncher')
+        exec(compile(generated.read_text(),str(generated),'exec'),namespace)
+        from hlauncher.config import Preferences
+        class OldLauncher:
+            def __init__(self):
+                self.prefs = Preferences(self_fixture.state/'settings.json')
+                self.mode = 'home'
+                self.protocols = SimpleNamespace(parked_for_setup=lambda:True)
+            def draw(self):self.original_drawn = True
+        self_fixture = self
+        with patch.object(Preferences, '__init__', Preferences.__init__), patch('hlauncher.ui.updates.draw_launcher') as render:
+            namespace['apply'](OldLauncher)
+            ui = OldLauncher()
+            ui.update_settings_page()
+            self.assertEqual(ui.mode, 'update_settings')
+            render.assert_called_once_with(ui)
+            ui.toggle_startup_updates()
+            self.assertFalse(Preferences(ui.prefs.path).data['startup_update_checks'])
+            ui.protocols.parked_for_setup = lambda:False
+            render.reset_mock()
+            ui.update_options_page()
+            render.assert_not_called()
+            self.assertTrue(ui.original_drawn)
         self.assertTrue((installed/'app/build/fixture').is_file())
         source.install(self.service,self.offer('10000.0.2'),fetch=self.fetch)
         self.installer.rollback()
@@ -88,6 +114,9 @@ class SourceUpdates(unittest.TestCase):
             path.write_text(json.dumps([{'name':'feature/test','commit':{'sha':'a'*40}}]))
         self.service.fetch=fetch;self.service.check()
         status=updater.read(self.state/'update-status.json')
+        self.assertIsInstance(status['checked_at'], float)
+        from hlauncher.startup_updates import newer_offer
+        self.assertEqual(newer_offer(status,updater.read(self.state/'settings.json')), status['available'])
         self.assertEqual(status['available_channel'],'source')
         self.assertEqual(status['available_commit'],'a'*40)
         self.assertEqual(status['branches'][0]['branch'],'feature/test')

@@ -128,7 +128,9 @@ data from the factory radio.
 For a source install, build the Android Auto engine with
 `sudo bash scripts/install_android_auto.sh`, then connect an Android phone
 directly to the Pi USB port. Android Auto bridges radio microphone capture, and
-its extended telephony and media status services are opt-in. End-to-end behavior
+call status, telephony audio and media status are enabled by default. Android
+Auto through a compatible Carlinkit dongle uses the CarPlay plugin with the same
+shared radio integration. End-to-end behavior
 depends on the phone and radio. [Android Auto guide](../plugins/android-auto/README.md)
 · [Plugin installation and development](plugins.md)
 

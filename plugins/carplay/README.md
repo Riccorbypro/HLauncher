@@ -49,8 +49,19 @@ defaults to Bluetooth SCO; diagnostics allow HDMI comparison. The radio gates
 microphone input behind a hands-free call state. This code path exists, but
 end-to-end Siri, incoming/outgoing calls and teardown still need in-car validation.
 When the radio queries the active call over Bluetooth HFP, HLauncher supplies
-the name and number reported in the adapter's CallStatus packet. If neither
-field is available, it sends **CarPlay Call** in the optional name field.
+the name and number reported in the adapter's CallStatus packet. Incoming
+caller-ID notifications are also sent when the radio enables them. Ringing and
+outgoing setup are forwarded before call audio starts; active/held calls and
+teardown use the shared HFP bridge. These paths also apply to Android Auto
+through a compatible dongle, without an opt-in. Caller metadata depends on what
+the adapter firmware actually reports for that phone mode.
+
+HLauncher includes a reported contact name in the optional HFP name fields.
+The inspected Civic factory firmware reads the number, number type, direction,
+call state and conference flag but ignores those optional names. A contact name
+on that factory screen therefore cannot be guaranteed by HFP forwarding alone;
+phonebook integration remains separate. If neither caller name nor number is
+available, the call-list response uses **CarPlay Call** as a fallback label.
 
 For testing, enable Debug and use the HondaLink Calls/mic diagnostics described
 in [recording a drive test](../../docs/setup.md#record-a-hondalink-drive-test).
