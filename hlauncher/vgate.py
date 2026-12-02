@@ -36,11 +36,12 @@ class Read:
 BATTERY = Read(0x03, 0x2010, 36)
 CVT = Read(0x0E, 0x2301, 36)
 VTEC = Read(0x10, 0x2612, 54)
-OIL_SUPPORT_PID = 0x40
+MODE01_SUPPORT_PID = 0x40
 OIL_TEMPERATURE_PID = 0x5C
-OIL_PID_SIZES = {OIL_SUPPORT_PID: 4, OIL_TEMPERATURE_PID: 1}
+BATTERY_SOC_PID = 0x5B
+MODE01_PID_SIZES = {MODE01_SUPPORT_PID: 4, OIL_TEMPERATURE_PID: 1, BATTERY_SOC_PID: 1}
 MODE01_SETUP = ('ATSHDB33F1', 'ATCRA', 'ATFCSM0')
-COMMANDS = frozenset((*SETUP, *MODE01_SETUP, *(f'01{pid:02X}' for pid in OIL_PID_SIZES),
+COMMANDS = frozenset((*SETUP, *MODE01_SETUP, *(f'01{pid:02X}' for pid in MODE01_PID_SIZES),
                       *(command for read in (BATTERY, CVT, VTEC) for command in (*read.setup, read.command))))
 
 
@@ -107,9 +108,9 @@ def readings(spec, reply):
     return {}
 
 
-def oil_pid_payloads(pid: int, reply: str) -> dict[str, bytes]:
+def mode01_pid_payloads(pid: int, reply: str) -> dict[str, bytes]:
     """Decode exact-length, unambiguous Mode 01 replies by responding ECU."""
-    size = OIL_PID_SIZES[pid]
+    size = MODE01_PID_SIZES[pid]
     responders = {match[1] for line in reply.upper().replace('>', '').splitlines()
                   if (match := FRAME.fullmatch(''.join(line.split()))) and match[1].startswith('18DAF1')}
     echo = bytes((0x41, pid))
@@ -145,8 +146,8 @@ class Reader:
         await self.select(spec.setup)
         return readings(spec, await self.adapter.command(spec.command))
 
-    async def read_oil_pid(self, pid: int) -> dict[str, bytes]:
-        if pid not in OIL_PID_SIZES:
-            raise ValueError('Vgate oil PID not allowed')
+    async def read_mode01(self, pid: int) -> dict[str, bytes]:
+        if pid not in MODE01_PID_SIZES:
+            raise ValueError('Vgate Mode 01 PID not allowed')
         await self.select(MODE01_SETUP)
-        return oil_pid_payloads(pid, await self.adapter.command(f'01{pid:02X}'))
+        return mode01_pid_payloads(pid, await self.adapter.command(f'01{pid:02X}'))

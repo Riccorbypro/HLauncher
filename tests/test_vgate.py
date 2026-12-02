@@ -114,6 +114,29 @@ class VgatePolling(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(commands.count('015C'), len(replies))
                 self.assertLessEqual(set(commands), vgate.COMMANDS)
 
+    async def test_soc_uses_an_advertising_ecu_and_preserves_zero(self):
+        commands = []
+        replies = iter(('18DAF11103415BFF', '18DAF11004415B0000', '18DAF11003415B00',
+                        '18DAF11003415B80'))
+
+        async def command(text):
+            commands.append(text)
+            if text == '0140':
+                return '18DAF11006414000000020\r>'
+            if text == '015B':
+                return next(replies, 'NO DATA') + '\r>'
+            if text == '222612':
+                return 'NO DATA\r>'
+            return 'OK\r>'
+
+        optional = obd_service.VgateEngineReadings(vgate.Reader(SimpleNamespace(command=command)))
+        results = [await optional.poll(now, budget=0.5) for now in range(14)]
+        self.assertEqual(commands.count('0140'), 1)
+        self.assertIn({'soc_percent': 0}, results)
+        self.assertIn({'soc_percent': 128 * 100 / 255}, results)
+        self.assertNotIn({'soc_percent': 100}, results)
+        self.assertNotIn('015C', commands)
+
     async def test_hybrid_elm_allows_only_the_exact_new_engine_queries_and_routes(self):
         writes = []
         tx = SimpleNamespace(properties=['write'])
@@ -123,12 +146,12 @@ class VgatePolling(unittest.IsolatedAsyncioTestCase):
             elm.notify(None, b'OK\r>')
 
         elm = obd_service.Elm(SimpleNamespace(write_gatt_char=write), tx, None, hybrid=True)
-        for text in ('0140', '015C', '222612', 'ATSHDA10F1', 'ATSHDB33F1'):
+        for text in ('0140', '015B', '015C', '222612', 'ATSHDA10F1', 'ATSHDB33F1'):
             self.assertEqual(await elm.command(text), 'OK\r>')
-        for text in ('010C', '222613', '2E2612', 'ATSHDA11F1', '04'):
+        for text in ('010C', '015A', '222613', '2E2612', 'ATSHDA11F1', '04'):
             with self.subTest(command=text), self.assertRaises(ValueError):
                 await elm.command(text)
-        self.assertEqual(len(writes), 5)
+        self.assertEqual(len(writes), 6)
 
     async def test_optional_checks_time_out_independently_and_primary_reads_keep_publishing(self):
         battery = bytearray(vgate.BATTERY.size)

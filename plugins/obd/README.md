@@ -1,94 +1,93 @@
 # OBD Gauges
 
-Open **OBD Gauges** from the Home screen. In **Settings → Plugins → OBD Gauges**,
-tap **Choose Temperature Unit** to switch coolant and intake air temperatures
-between °C and °F. Celsius is the default.
+Open **OBD Gauges** from Home. The combined dashboard shows speed (km/h)
+inside the RPM dial, accelerator-pedal position (**Throttle**), the VTEC
+indicator, and Transmission, Engine and Intake temperature dials. The
+accelerometer shows a fading XY trail without numeric values. The adjacent
+panels show signed IMA power, pack voltage and battery state of charge (SOC)
+with its sample history. There is no battery-temperature dial.
 
-The renderer supports engine RPM, coolant temperature (°F or °C), accelerator pedal position (%),
-intake air temperature (°F or °C), barometric pressure (native units), and VTEC ON/OFF.
-Missing, unsupported or stale readings show a dash; received zero remains zero.
-Barometric pressure units still need vehicle verification.
+Back returns to HLauncher. The top-right button enters fullscreen. Tap
+anywhere in fullscreen to reveal or hide its exit button, then tap the button
+to restore the header. The display uses the launcher's 720 × 480 reference
+coordinates and scales to the output resolution. Leaving OBD closes its
+foreground worker. The launcher-owned telemetry connections can stay open.
 
-HondaLink configures the native 54-message feed when the app authenticates.
-The gauges read that cache at up to 30 Hz, while the radio delivers its own
-sample cadence. Opening the dashboard does not reconfigure the native feed.
-The combined CR-Z build uses the Pioneer CarHome startup profile and its
-optional capability scan. Intake and VTEC are available only when their
-fields have valid readings.
+In **Settings → Plugins → OBD Gauges**, tap a row to cycle its options:
 
-## CR-Z Hybrid view
+- **Choose Temperature Unit** applies °C or °F to all three dials (default °C).
+- **Accelerometer history** defaults to 15 s. Select 5, 10, 15, 20 or 30 s.
+- **Battery history** defaults to Auto, four times the accelerometer duration
+  (60 s by default). Select 15, 30, 60, 90, 120 or 180 s to override it.
 
-Open **Hybrid** to see IMA current, pack voltage, calculated IMA power and
-CVT fluid temperature alongside CarHome coolant and intake temperatures.
-IMA power uses current and voltage from the same reply. Positive power is
-assist and negative power is regen. A Vgate value stays visible for five
-seconds after its last valid sample, then shows a dash.
+## Telemetry
 
-Set `HLAUNCHER_VGATE_AUTOCONNECT=1` in `/etc/hlauncher.env` to enable the
-read-only Vgate iCar BLE reader. Once CarHome is active, HLauncher uses the
-saved adapter or saves a single detected iCar. If several are detected,
-join the Pi hotspot and choose **Support → Vgate Bluetooth** with Debug
-mode enabled. Close other OBD apps before connecting.
+The dashboard uses the existing read-only composite feed. Missing, invalid or
+stale current readings show a dash or an unavailable label. Zero is a real
+reading. Historical data ages out by sample timestamp, and the lines break
+across missing data. Readouts show the actual value even if a gauge or graph
+reaches its display limit.
 
+- **HondaLink or Pioneer CarHome** contributes speed, RPM, engine coolant,
+  intake, accelerator pedal, VTEC and acceleration when available. The
+  **Throttle** label refers to pedal demand (native API 167), not throttle-plate
+  angle. The native feed is established at radio session startup. Opening OBD
+  does not reconfigure it.
+- **VSA acceleration** uses both axes and clear error status from the same
+  CarHome 0x91 report. In the December 2 capture, all 2,060 paired samples had
+  clear status. Longitudinal output tracked the speed derivative with reversed
+  sign (correlation −0.92), and lateral output tracked speed × yaw rate
+  (correlation +0.96). Turn-indicator examples established the lateral sign.
+  The SDK-scaled values are converted from m/s² to g. Right turns move the dot
+  left, and acceleration moves it down. One axis alone is never displayed.
+- **Vgate iCar BLE** contributes CVT fluid temperature, pack voltage and
+  IMA power. Positive power is assist and fills the theme-colored right side.
+  Negative power is regen and fills the green left side. Power is calculated
+  from current and voltage in the same reply. The VTEC wordmark uses the
+  radio's VTEC status and is hidden when that reading is unavailable.
+  The Vgate pressure-switch and solenoid flags are separate diagnostics and
+  do not substitute for confirmed VTEC status.
+- **Battery SOC** uses the standard read-only Mode 01 PID 5B, and only an ECU
+  that advertises it in PID 40 can supply the reading. SOC has been observed
+  over Vgate in the car. This dashboard's PID 5B path has only been tested
+  offline. The graph is blank in the absence of samples. Voltage is still
+  shown independently, and no charge estimate is made from voltage.
+  The graph has a 40–75% display window. The numeric percentage is not clipped.
+  [CR-Z SOC parameter](https://pelican.clutch.engineering/cars/honda/cr-z/parameters)
+- The optional Mode 01 oil temperature and both Vgate VTEC flags remain
+  available to SDK consumers but are not displayed here.
 
-The renderer targets 30 FPS. RPM eases toward received targets with a 25 ms response constant; other
-needles use 60 ms; displayed numbers remain the latest actual sample. There is
-no extrapolation. Missing/stale readings are cleared immediately.
+Set **HLAUNCHER_VGATE_AUTOCONNECT=1** in the launcher environment to enable the
+Vgate reader. Once CarHome is active, HLauncher uses the saved adapter or saves
+a single detected iCar. If several are detected, join the Pi hotspot and
+choose **Support → Vgate Bluetooth** with Debug mode enabled. Close other OBD
+apps before connecting.
 
-Coolant and intake temperature arrive in °C. RPM needs no
-further conversion. Accelerator pedal position uses native API 167, scaled to percent; this is
-pedal position, not throttle-plate angle. Barometric pressure uses the native
-SDK scaling with unconfirmed units.
-VTEC uses ENG_VTEC_STATUS as a boolean. Intake and VTEC extend the original
-168-entry API using its underlying CAN layouts. The renderer receives a small
-read-only in-memory snapshot over existing local IPC.
+## Freshness and SDK
 
 The host handoff expires after one second without a heartbeat. Individual
-HondaLink samples expire after five seconds and clear on disconnect/session
-close. Vehicle speed uses the driving feed's two-second freshness window.
-An older diagnostic snapshot never replaces a normal live gauge value.
+radio readings expire after five seconds, except speed at two seconds and
+acceleration at 1.5 seconds. Radio samples clear on disconnect or session
+close. Vgate readings expire independently five seconds after their last
+valid sample. The dashboard targets 30 FPS. RPM and temperature needles ease
+toward received readings, with 25 ms and 60 ms response constants
+respectively. No values are extrapolated.
 
-`hlauncher_sdk.obd.composite_snapshot()` returns fresh readings by field name.
-Each reading includes its value, unit, source, sample timestamp, age and age
-limit. Available HondaLink sample intervals are included. Temperatures use °C
-and vehicle speed uses km/h. HondaLink takes priority per compatible field over
-optional generic BLE OBD. The bundled dashboard uses HondaLink and Vgate.
-`snapshot()` still supplies lists for the six original gauges in dial order,
-with temperatures in °F and an optional `hybrid` dictionary.
+**hlauncher_sdk.obd.composite_snapshot()** returns fresh readings by name,
+unit, source and monotonic sample time, with age, age limit and interval when
+available. The legacy **snapshot()** still supplies the original six-gauge
+lists, with temperatures in °F and optional legacy hybrid values.
 
-The Vgate reader checks for three additional named readings when there is time
-between IMA and CVT polls. They are available through `composite_snapshot()`
-and expire five seconds after each last valid sample.
+## Artwork and verification
 
-- `oil_temp_c` requires an ECU to advertise PID `5C` in its Mode 01 PID `40`
-  bitmap and then return a valid `5C` reply. The value is in °C.
-- `vtec_pressure_switch` is switch feedback and `vtec_solenoid_command` is
-  the ECU's solenoid command. Both come from service `22`, DID `2612`, at
-  physical ECU `0x10`. The 2015 fixture shows switch on and command off.
-  [OBDb raw fixture](https://github.com/OBDb/Honda-CR-Z/blob/dfa7ed1a5c491d2b026177987a952cfe82eb4bae/tests/test_cases/2015/commands/DA10.10.222612%7Cf%3D2013-.yaml)
-  [Pelican parameter catalog](https://pelican.clutch.engineering/cars/honda/cr-z/parameters)
+The VTEC vector is exported from the approved Figma instance, and the IMA
+vector is the supplied straight-edge wordmark. Their raster copies preserve
+transparency and render at their 139 × 19 and 74 × 12 dashboard slots without
+requiring an SVG library on the Pi. The sources and runtime PNGs are in
+**hlauncher/ui/assets/obd/**.
 
-The VTEC fixture has been replayed offline. Support for these engine readings
-on this CR-Z remains to be checked in the car.
-
-## Display
-
-Six complete circle dials, white Roboto readouts and units inside, labels below,
-and a theme-colored marker on black. The title, live-count, source captions and
-update footer are hidden to give the dials more space. Tap the top-right expand
-button for fullscreen. Fullscreen hides the header and minimize button. Tap the
-screen to show or hide the minimize button; press that button to restore the
-smaller gauges, header and Back button. There is no timed auto-hide.
- Display ranges are 0–8,000 rpm, 40–260 °F coolant, 0–100% accelerator pedal,
-−40–200 °F intake and 0–800 native barometric pressure. These are presentation
-ranges, not diagnostic limits; numbers are not clamped to the dial range.
-The gauge worker closes when leaving; the launcher-owned connection can remain
-available for reopening. Back returns to HLauncher. Radio control and audio
-remain owned by the launcher.
-
-## Verification
-
-`python3 -m unittest discover -s tests -p test_obd.py` exercises parsing, freshness,
-radio-loss cancellation and a complete simulated BLE/ELM exchange. This does not
-replace testing the user's actual dongle and vehicle. `scripts/check_obd.py`
-checks isolated rendering and Back/close behavior without any adapter connection.
+Run **python3 -m unittest discover -s tests -p 'test_obd*.py'**,
+**python3 -m unittest discover -s tests -p test_vgate.py**, and
+**python3 scripts/check_obd.py** for the offline renderer, freshness, CAN
+fixture, BLE parsing and real worker lifecycle checks. These do not verify
+this PID 5B path or the display's refresh rate on the target hardware.

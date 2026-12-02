@@ -49,18 +49,20 @@ def supported_pids(base, data):
 
 
 class VgateEngineReadings:
-    """Try at most one optional engine query in the primary polling gap."""
+    """Try at most one optional query in the primary IMA/CVT polling gap."""
 
     MIN_BUDGET_SECONDS = 0.3
-    POLL_SECONDS = {'vtec': 2, 'oil': 3}
+    POLL_SECONDS = {'vtec': 2, 'oil': 3, 'soc': 2}
+    MODE01_FIELDS = {'oil': (vgate.OIL_TEMPERATURE_PID, 'oil_temp_c'),
+                     'soc': (vgate.BATTERY_SOC_PID, 'soc_percent')}
     MAX_MISSES = 3
-    FIELDS = ('oil_temp_c', 'vtec_pressure_switch', 'vtec_solenoid_command')
+    FIELDS = ('oil_temp_c', 'vtec_pressure_switch', 'vtec_solenoid_command', 'soc_percent')
 
     def __init__(self, reader: vgate.Reader):
         self.reader = reader
         self.next_at = dict.fromkeys(self.POLL_SECONDS, 0)
         self.misses = dict.fromkeys(self.POLL_SECONDS, 0)
-        self.oil_responders: set[str] | None = None
+        self.mode01_support: dict[str, set[int]] | None = None
 
     async def poll(self, now: float, budget: float) -> dict[str, int | float | bool]:
         if budget < self.MIN_BUDGET_SECONDS:
@@ -86,21 +88,23 @@ class VgateEngineReadings:
     async def _read(self, field):
         if field == 'vtec':
             return await self.reader.read(vgate.VTEC) or None
-        if self.oil_responders is None:
-            bitmaps = await self.reader.read_oil_pid(vgate.OIL_SUPPORT_PID)
+        pid, name = self.MODE01_FIELDS[field]
+        if self.mode01_support is None:
+            bitmaps = await self.reader.read_mode01(vgate.MODE01_SUPPORT_PID)
             if not bitmaps:
                 return None
-            self.oil_responders = {ecu for ecu, bitmap in bitmaps.items()
-                                   if vgate.OIL_TEMPERATURE_PID in supported_pids(vgate.OIL_SUPPORT_PID, bitmap)}
-            if not self.oil_responders:
-                del self.next_at[field]
+            self.mode01_support = {ecu: supported_pids(vgate.MODE01_SUPPORT_PID, bitmap)
+                                   for ecu, bitmap in bitmaps.items()}
+            for key, (candidate, _) in self.MODE01_FIELDS.items():
+                if not any(candidate in pids for pids in self.mode01_support.values()):
+                    self.next_at.pop(key, None)
             return {}
-        replies = await self.reader.read_oil_pid(vgate.OIL_TEMPERATURE_PID)
-        temperatures = {payload[0] - 40 for ecu, payload in replies.items() if ecu in self.oil_responders}
-        if len(temperatures) == 1:
-            (temperature,) = temperatures
-            return {'oil_temp_c': temperature}
-        return None
+        replies = await self.reader.read_mode01(pid)
+        values = {payload[0] for ecu, payload in replies.items() if pid in self.mode01_support.get(ecu, ())}
+        if len(values) != 1:
+            return None
+        (raw,) = values
+        return {name: raw - 40 if field == 'oil' else raw * 100 / 255}
 
 
 def radio_ready(now=None, path=None):
