@@ -7,7 +7,10 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 
+# The verifier must leave the committed source snapshot intact.
+sys.dont_write_bytecode = True
 from prepare_btt_image import BOOT_ENV, BOOT_ENV_DROP_IN, BOOT_ENV_UNIT, BOOT_ENV_UNITS
 
 
