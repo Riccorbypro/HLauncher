@@ -119,3 +119,20 @@ class CompositeOBD(unittest.TestCase):
         text = [call.args[2] for call in draw_text.call_args_list]
         for expected in ('-5.2', '-36.0', '144.0', '65', '20', '30'):
             self.assertIn(expected, text)
+
+    def test_vgate_engine_fields_age_independently_and_keep_their_meaning(self):
+        self.write_vgate(oil_temp_c=sample(0, 96), vtec_pressure_switch=sample(True, 95),
+                         vtec_solenoid_command=sample(False, 98))
+        honda = radio(100, vtec=sample(True, 100))
+        data = obd.composite_snapshot(self.ble, 100, vehicle=honda)
+        self.assertEqual(set(data.readings), {'oil_temp_c', 'vtec_solenoid_command', 'vtec'})
+        oil = data.readings['oil_temp_c']
+        self.assertEqual((oil.value, oil.unit, oil.source, oil.monotonic, oil.age_seconds), (0, '°C', 'Vgate', 96, 4))
+        self.assertIs(data.readings['vtec_solenoid_command'].value, False)
+        self.assertIs(data.readings['vtec'].value, True)
+        self.assertEqual(data.readings['vtec'].source, 'HondaLink')
+        later = obd.composite_snapshot(self.ble, 103)
+        self.assertFalse(later.readings)
+        self.assertEqual(obd.snapshot(self.ble, 100, vehicle=honda, include_vgate=True)['hybrid'], {})
+        self.write_vgate(vtec_pressure_switch=sample(1, 100), oil_temp_c=sample(False, 100))
+        self.assertFalse(obd.composite_snapshot(self.ble, 100).readings)

@@ -9,11 +9,13 @@ import time
 KEYS = ('rpm', 'coolant', 'pedal_percent', 'intake', 'baro_native', 'vtec')
 GAUGE_FIELDS = ('rpm', 'coolant_c', 'pedal_percent', 'intake_c', 'baro_native', 'vtec')
 VGATE_FIELDS = ('current_a', 'voltage_v', 'power_kw', 'cvt_c')
+VGATE_ENGINE_FIELDS = ('oil_temp_c', 'vtec_pressure_switch', 'vtec_solenoid_command')
 VGATE_HOLD_SECONDS = 5
 UNITS = {
     'rpm': 'rpm', 'coolant_c': '°C', 'pedal_percent': '%', 'intake_c': '°C',
     'baro_native': 'native', 'vtec': 'boolean', 'speed_kph': 'km/h',
     'current_a': 'A', 'voltage_v': 'V', 'power_kw': 'kW', 'cvt_c': '°C',
+    'oil_temp_c': '°C', 'vtec_pressure_switch': 'boolean', 'vtec_solenoid_command': 'boolean',
 }
 
 
@@ -108,6 +110,9 @@ def _samples(state, now, source, fields, *, hold=5) -> dict[str, Reading]:
             if type(value) is not bool and not (finite(value) and value in (0, 1)):
                 continue
             value = bool(value)
+        elif UNITS[field] == 'boolean':
+            if type(value) is not bool:
+                continue
         elif not finite(value) or (field == 'speed_kph' and not 0 <= value <= 400):
             continue
         if name in ('coolant', 'intake'):
@@ -121,7 +126,8 @@ def _samples(state, now, source, fields, *, hold=5) -> dict[str, Reading]:
 def _vgate_samples(state, now) -> dict[str, Reading]:
     # The reader publishes power only for a validated same-reply current/voltage
     # pair. It ages independently, including through later current-only replies.
-    return _samples(state, now, 'Vgate', zip(VGATE_FIELDS, VGATE_FIELDS), hold=VGATE_HOLD_SECONDS)
+    fields = (*VGATE_FIELDS, *VGATE_ENGINE_FIELDS)
+    return _samples(state, now, 'Vgate', zip(fields, fields), hold=VGATE_HOLD_SECONDS)
 
 
 def composite_snapshot(path=None, now=None, *, vehicle=None, allow_ble=True,
@@ -166,4 +172,4 @@ def vgate_values(state, now):
     """Show the last successful sample through short gaps or reconnects."""
     if not isinstance(state, dict):
         return {}
-    return {key: row.value for key, row in _vgate_samples(state, now).items()}
+    return {key: row.value for key, row in _vgate_samples(state, now).items() if key in VGATE_FIELDS}

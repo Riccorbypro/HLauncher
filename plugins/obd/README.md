@@ -57,6 +57,21 @@ optional generic BLE OBD. The bundled dashboard uses HondaLink and Vgate.
 `snapshot()` still supplies lists for the six original gauges in dial order,
 with temperatures in °F and an optional `hybrid` dictionary.
 
+The Vgate reader checks for three additional named readings when there is time
+between IMA and CVT polls. They are available through `composite_snapshot()`
+and expire five seconds after each last valid sample.
+
+- `oil_temp_c` requires an ECU to advertise PID `5C` in its Mode 01 PID `40`
+  bitmap and then return a valid `5C` reply. The value is in °C.
+- `vtec_pressure_switch` is switch feedback and `vtec_solenoid_command` is
+  the ECU's solenoid command. Both come from service `22`, DID `2612`, at
+  physical ECU `0x10`. The 2015 fixture shows switch on and command off.
+  [OBDb raw fixture](https://github.com/OBDb/Honda-CR-Z/blob/dfa7ed1a5c491d2b026177987a952cfe82eb4bae/tests/test_cases/2015/commands/DA10.10.222612%7Cf%3D2013-.yaml)
+  [Pelican parameter catalog](https://pelican.clutch.engineering/cars/honda/cr-z/parameters)
+
+The VTEC fixture has been replayed offline. Support for these engine readings
+on this CR-Z remains to be checked in the car.
+
 ## Display
 
 Six complete circle dials, white Roboto readouts and units inside, labels below,
