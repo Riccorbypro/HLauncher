@@ -5,6 +5,7 @@ from itertools import combinations
 import time
 from .vehicle_signals import SUBSCRIPTIONS, SESSION_PREFIX, MESSAGES, record_signals, ALIASES, GAUGE_API_IDS, EXTRA_SIGNALS, signal_subscriptions
 from .aes import decrypt as decrypt_body
+from .firmware_bcan import FRAMES, BY_ID as FIRMWARE_BCAN
 
 HONDALINK = 'jp.co.honda.rd.dispaudio.app.hondalink'
 GENERAL = 'jp.co.honda.rd.dispaudio.app.generals'
@@ -18,8 +19,6 @@ ILLUMINATION_ID = 0x12F85450
 ILLUMINATION_API_IDS = (5, 6)
 ILLUMINATION_SUBSCRIPTION = next(row for row in SUBSCRIPTIONS if row['message_id'] == ILLUMINATION_ID)
 DRIVING_API_IDS = (152,)
-SPEED_RETRY_DELAYS = (2, 4)
-VEHICLE_RETRY_DELAY = 5
 VEHICLE_REFRESH_INTERVAL = 3
 PARKING_DIAGNOSTIC_API_IDS = (78, 79, 80, 95, 99, 100, 101)
 GPS_IDS = (0x99F00003, 0x99F00004)
@@ -36,8 +35,8 @@ for count in range(1, len(SCOPE_GROUPS) + 1):
         SCOPED_API_IDS['_'.join(name for name, _ in groups)] = tuple(
             api for _, ids in groups for api in ids)
 SCOPED_API_IDS['vehicle'] = tuple(range(1, 169)) + tuple(row['api_id'] for row in EXTRA_SIGNALS)
-SCOPES = (*SCOPED_API_IDS, 'diagnostics')
-DIAGNOSTIC_SCOPES = ('diagnostics', 'vehicle')
+SCOPES = (*SCOPED_API_IDS, 'diagnostics', 'firmware')
+DIAGNOSTIC_SCOPES = ('diagnostics', 'vehicle', 'firmware')
 
 
 def diagnostic_subscriptions():
@@ -45,6 +44,11 @@ def diagnostic_subscriptions():
 
 
 def subscription_rows(scope, *, standard=False):
+    if scope == 'firmware':
+        native = {row['message_id'] for row in SUBSCRIPTIONS}
+        return (*SUBSCRIPTIONS, *(dict(message_id=mid, can_type=0, length=8,
+                                      mask='ffffffffffffffff')
+                                 for mid, _, _ in FRAMES if mid not in native))
     if scope == 'diagnostics':
         return diagnostic_subscriptions()
     if scope == 'vehicle':
@@ -99,12 +103,17 @@ def subscription_payloads(scope='diagnostics', *, standard=False):
     ticks = subscription_ticks(scope)
     if scope not in DIAGNOSTIC_SCOPES:
         return (bytes((2, 0, 0, ticks, 1, 1)) + normal,)
-    settings = [normal]
+    # Communication.exe 0xC3DD8 rejects a single explicit list over 70 IDs
+    # (return 10 -> settings 0xCA). Keep native and research sections separate.
+    settings = ([serialize_setting(0, ((r['message_id'], r['can_type'], r['mask'])
+                                       for r in section))
+                 for section in (rows[:len(SUBSCRIPTIONS)], rows[len(SUBSCRIPTIONS):])]
+                if scope == 'firmware' else [normal])
     for data_type in (1, 2, 3):
         settings.append(bytes((data_type, 0, 0, 0, 0)))
     header = bytes((2, 0, 0, ticks, 1, len(settings)))
     # The native serializer sends the normal list and diagnostic settings separately.
-    return (header + settings[0], header + b''.join(settings[1:]))
+    return (*(header + section for section in settings[:-3]), header + b''.join(settings[-3:]))
 
 
 def serialize_setting(data_type, rows):
@@ -161,9 +170,9 @@ def decode_records(payload, key=None, api_ids=None):
         layout = MESSAGES.get(mid)
         values = record_signals(mid, raw, api_ids) if data_type == 0 else {}
         fields = {alias: values[str(api_id)] for api_id, alias in ALIASES.items() if str(api_id) in values}
-        imid_switch = data_type == 0 and mid == IMID_AUDIO_SWITCH_ID
-        records.append(dict(can_id=mid, can_class=({'B-CAN':0, 'F-CAN':1, 'OTHER':2}[layout['canType']] if layout else 0 if imid_switch else None),
-            data_type=data_type, name=layout['name'] if layout else 'IMID_AUDIOSW' if imid_switch else 'Unknown message',
+        firmware = FIRMWARE_BCAN.get(mid) if data_type == 0 else None
+        records.append(dict(can_id=mid, can_class=({'B-CAN':0, 'F-CAN':1, 'OTHER':2}[layout['canType']] if layout else 0 if firmware else None),
+            data_type=data_type, name=layout['name'] if layout else firmware[1] if firmware else 'Unknown message',
             dlc=length, data=raw.hex(), fields=fields, signals=values,
             api_ids=list(api_ids) if api_ids is not None else None))
     if offset != len(body):raise ValueError('Trailing CAN record data')
@@ -171,7 +180,12 @@ def decode_records(payload, key=None, api_ids=None):
 
 
 class VehicleSubscription:
-    """One bounded subscription per authenticated application connection."""
+    """Configure the native ALL feed once per authenticated app connection.
+
+    Stock Civic OnRecvCANSetting (0x12E7F0) rejects later configurations as
+    Already Received. Consumers must read the cache rather than replace the
+    startup subscription. A closed/new app session permits a fresh request.
+    """
     def __init__(self):
         self.requests = {}
         self.keys = {}
@@ -185,47 +199,24 @@ class VehicleSubscription:
         if sid not in self.keys:self.keys[sid] = session_key(seed, device_info)
 
     def needs_request(self, sid, scope, now, *, refresh=False):
-        if sid not in self.keys:
-            return False
-        previous = self.requests.get(sid)
-        if previous is None:
-            return scope != 'off'
-        age = now - previous['at']
-        if previous['scope'] != scope:
-            return age >= .35
-        if scope == 'vehicle':
-            return (refresh and age >= VEHICLE_REFRESH_INTERVAL) or (
-                previous['vehicle_retries'] < 1 and age >= VEHICLE_RETRY_DELAY
-                and (previous['status'] != 'accepted' or previous['transport_status'] == 'rejected'
-                     or not previous.get('signals_received')))
-        retries = previous['speed_retries']
-        return ('driving' in scope and not previous.get('speed_received')
-                and retries < len(SPEED_RETRY_DELAYS) and age >= SPEED_RETRY_DELAYS[retries])
+        return sid in self.keys and sid not in self.requests
 
     def request(self, sid, send, events, replies, now=None, protocol=None, scope='diagnostics', *, refresh=False):
+        # Select once at authentication, before any consumer opens. The local
+        # inventory test preference selects firmware; other callers stay native.
+        scope = 'firmware' if scope == 'firmware' else 'vehicle'
         at=time.monotonic() if now is None else now
         if not self.needs_request(sid, scope, at, refresh=refresh):
             return
-        previous=self.requests.get(sid)
-        speed_retries = previous['speed_retries'] + 1 if previous and previous['scope'] == scope else 0
-        same_scope = previous is not None and previous['scope'] == scope
-        standard = scope == 'vehicle' and same_scope and (
-            previous['standard'] or previous['status'] != 'accepted'
-            or previous['transport_status'] == 'rejected' or not previous.get('signals_received'))
+        standard = True
         rows = subscription_rows(scope, standard=standard)
-        api_ids = SCOPED_API_IDS.get(scope)
+        api_ids = tuple(range(1, 169))
         cycle = subscription_ticks(scope)
-        vehicle_retries = previous['vehicle_retries'] + 1 if same_scope else 0
-        if standard:
-            api_ids = tuple(range(1, 169))
         payloads=subscription_payloads(scope, standard=standard)
-        previous_ids = previous['api_ids'] if previous else None
-        if previous and previous['scope'] in DIAGNOSTIC_SCOPES and previous['status'] != 'accepted':
-            previous_ids = previous['previous_api_ids']
         request = self.requests[sid] = dict(at=at,scope=scope,api_ids=api_ids,
-            previous_api_ids=previous_ids,can_ids={r['message_id'] for r in rows},
+            previous_api_ids=None,can_ids={r['message_id'] for r in rows},
             status='pending', protocol=protocol, transport_status='pending', transactions=[], acks={},
-            speed_retries=speed_retries, vehicle_retries=vehicle_retries, standard=standard)
+            standard=standard)
         for index, payload in enumerate(payloads):
             send(sid, 0xc2, payload, events, replies, 'honda_can_subscription_queued')
             events[-1].update(can_ids=[r['message_id'] for r in rows], cycle=cycle,
@@ -233,7 +224,7 @@ class VehicleSubscription:
                 can_classes=sorted({r['can_type'] for r in rows}),api_count=168 if api_ids is None else len(api_ids),
                 settings_count=payloads[0][5], standard=standard,
                 part=index+1, parts=len(payloads), receive_only=True, status='pending', protocol=protocol,
-                authorization_session=sid, transport_status='pending', speed_retries=speed_retries)
+                authorization_session=sid, transport_status='pending')
             request['transactions'].append(events[-1]['transaction'])
         request['transaction'] = request['transactions'][0]
 

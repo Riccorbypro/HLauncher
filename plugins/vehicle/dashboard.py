@@ -165,7 +165,7 @@ class Dashboard:
         else:
             self.text(556, status_y, self.link, 16, 'muted', width=325, anchor='rm')
         if self.refreshing:
-            self.text(635, status_y, 'Requesting…', 15, 'muted', anchor='mm')
+            self.text(635, status_y, 'Refreshing…', 15, 'muted', anchor='mm')
         else:
             self.button(refresh_box, 'refresh', 'Refresh', lambda: 'refresh', selected=True, size=16)
         for i, tab in enumerate(TABS):

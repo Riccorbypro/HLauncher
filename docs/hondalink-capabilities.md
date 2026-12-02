@@ -191,11 +191,13 @@ preset setting:   dataType8 00 subcategory24be
 Mode 0 is cyclic; ticks are tenths of a second. The original default is one
 second. Physical selectors are B-CAN 0, F-CAN 1, OTHER 2; diagnostic settings
 add 3. Original ALL plus feature metadata requests 54 distinct message IDs,
-and the four settings are split over two payloads. HLauncher adds an experimental
-i-MID audio-switch record to that full diagnostic request. Outside diagnostics,
-it combines masks for active gauges and projection workers, including
-headlights, speed and optional GPS. Full diagnostics keeps its one-second
-interval. Receive timestamps establish actual cadence.
+and the four settings are split over two payloads. HLauncher sends that exact
+native configuration first on each authenticated CAN-capable connection, then
+all screens and projection consumers read the shared cache. The Civic parser
+at `0x12E7F0` rejects later configurations as Already Received (`02 01 C8`).
+The experimental audio-switch record, extension masks and per-screen rate
+changes are not part of this validated production feed. Receive timestamps
+establish actual cadence.
 
 The encrypted normal receive body follows `C1 00 02 sequence8 date32be time32be
 dataType8 bodySize24be`. Decrypt the body before reading its record count:

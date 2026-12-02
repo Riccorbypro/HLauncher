@@ -16,19 +16,61 @@ Vehicle data. Hardware tests → HondaLink vehicle data opens the same page.
   short session and stop it after testing. The existing capture storage limit
   still applies. `scripts/protocol_capture.py` summarizes recorded API values.
 
-While this diagnostics page is open, the app requests the original 54 ALL
-message IDs plus an experimental raw B-CAN subscription for the i-MID audio
-switch (`0x12F95757`, eight bytes), at a one-second interval. **Raw / status**
-shows that frame's latest bytes and counts if the radio forwards it.
-For a capture, hold wheel VOL− and VOL+ separately for about two seconds,
-with idle time between them, then compare with the front-panel buttons.
-Short taps can fall between samples. The firmware identifies the frame,
-but the button values and live forwarding are still unverified. It also subscribes to the
-original diagnostic receive presets. Diagnostic snapshots are logged separately
-and never replace normal live readings. This feature sends subscription settings
-and diagnostic receipt acknowledgments only. Entries named Reset, Request or
-Change describe flags received from the car; selecting them does not perform
-that operation.
+## Local inventory test branch
+
+This branch enables **all firmware IDs** by default for the next authenticated
+connection. It requests the original 54 native IDs plus the 43 remaining IDs in
+the matched SD firmware's B-CAN table: **97 distinct IDs**, including all 12
+unnamed table entries. Original masks, one-second interval and three diagnostic
+presets are preserved. Extra IDs use eight-byte full masks; actual DLC and
+availability are established only by received records. The initial combined
+97-ID list was rejected live with settings byte `0xCA`.
+SD firmware `Communication.exe` at `0xC3DD8` rejects an explicit list above
+70 entries (return 10). The inventory request therefore uses two normal
+sections (54 native + 43 extra) and three diagnostic sections, sent as three
+payloads of 685, 610 and 21 bytes. This split request was accepted live on
+December 1, 2026 (`02 00 C0`). The initial sample contained 36 normal IDs: the
+previous 32 plus `0x0AF87013`, `0x12F81013`, `0x12F95A50` and `0x12F95F57`.
+These are raw additions, not newly decoded API fields. Recording reported zero
+dropped events, and touch events continued to arrive; touch latency was not
+measured against a native-feed baseline.
+
+Open **Firmware** on this page for all 97 IDs, including never-received rows.
+Tap an entry for raw bytes, actual DLC, age, stale status, receipt and change
+counts. Firmware names are labels, not confirmed bit decoders. The existing
+**All signals** page supplies decoded SDK values where known. Values are
+session-local; missing records are never substituted with zero or old data.
+
+**All firmware IDs: On/Off** saves `vehicle_firmware_probe`. Changes apply only
+at the next application connection or reboot. Switching it off restores the
+live-verified, byte-exact original 54-ID request. Opening pages or pressing
+Refresh never reconfigures an active connection: this radio accepts settings
+only once per authenticated connection. There is no automatic retry with an
+alternative request if the expanded request is rejected; turn the option off
+and reconnect to return to the native feed.
+
+Inventory testing starts the existing bounded protocol recorder before
+authentication, even when debug logging is off. Every received CAN batch logs
+raw records and known decoded values under `/var/lib/hlauncher/protocol-captures`.
+The recorder rotates at 8 MiB per file / 64 MiB total; retrieve captures promptly
+before they rotate. Explicitly stopping recording keeps it stopped until Start recording is pressed
+or HLauncher restarts. Captures may contain VIN/GPS.
+No extra per-frame disk I/O is added to the radio callback; the existing bounded
+background recording queue is used.
+
+At one-second intervals, 43 extra eight-byte records add at most 559 bytes per
+normal batch before padding, encryption and transport framing, **if each ID is
+emitted once per cycle**. Alias IDs can share firmware receive bits. This estimate
+is not a measured throughput limit or a touch-latency guarantee. Radio processing,
+Bluetooth fragmentation, diagnostic traffic and logging overhead still need a
+live A/B comparison against the native feed. Do not increase the test feed to
+10 Hz. The temporary 55-ID audio-switch test was accepted but emitted no
+`0x12F95757` records; accepting a request does not establish live availability.
+
+Diagnostic snapshots are logged separately and never replace normal live
+readings. The receiver sends diagnostic receipt acknowledgments only. Entries
+named Reset, Request or Change describe flags received from the car; selecting
+them does not perform that operation.
 
 Values are converted using the native SDK bit layouts, signedness, factors and
 offsets. RPM is already displayed in rpm and coolant temperature in °C;
@@ -56,15 +98,9 @@ layout but is outside the original 168-entry ALL subscription and is not shown
 as a live reading by this test. Extra diagnostic field sets,
 friendly enum descriptions and Helpnet data assembly remain separate work.
 
-The Vehicle home tile requests every source in the original 168-entry SDK ALL
-inventory, plus 21 additional fields recovered from the same app's CAN layouts.
-All 54 original message IDs, bus selectors and mask bits are preserved. Five
-masks add the extra gauge/maintenance fields and the separate B-CAN cluster
-odometer. It uses the original four-setting format and three standard diagnostic
-receive presets, without optional CRM context. If rejected, the settings reply is missing, or no sensor values
-arrive, one bounded retry restores the exact original SDK ALL masks. Readings
-excluded by that compatibility retry say **Not requested** if no saved value
-exists. A requested field without a saved reading says **Not received**, which
+The Vehicle tile receives the original SDK fields from this startup feed.
+Additional fields outside those masks say **Not requested** if no saved value
+exists. A requested field without a saved reading says **Not received**; that
 alone does not establish that the vehicle does not support it.
 
 The oil-life dial prefers the cluster Minder code (API 72), then the engine
@@ -83,31 +119,29 @@ does not guess miles, kilometres, days or psi. A short six-byte Minder frame
 can contain oil life and service flags without containing the date-unit or
 additional applied-item bits. Missing bytes stay unknown.
 
-The original request previously delivered live data on the Civic; that does
-not establish delivery or validity of every individual field. Additional mask
-bits and B-CAN odometer receipt still require a parked vehicle test. Alternative
-sources use the original SDK preference and 30-second fallback rule. VIN-only
-traffic does not suppress the single automatic sensor-data retry.
+The stock Civic parser (`Communication.exe` `0x12E7F0`) accepts configuration
+only while the connection's category is uninitialized (`0xFF`). Later settings
+are rejected as Already Received (`02 01 C8`). This was verified live: the narrow
+startup feed worked, but opening Vehicle and retrying the exact full native
+request could not replace it. Sending the native full feed first on a fresh
+connection succeeded and delivered 124 of the original 168 API fields in ACC,
+including owner-confirmed 30% cluster oil life. This is not proof that every
+SDK field is supported on this Civic.
 
-The tile requests its read-only batch on entry and offers
-**Refresh data** to reissue it on the authenticated session. The original
-Connect app configures a cyclic CAN subscription at startup
-(`HLLpaCommunicator.init`, native address `0x63D7C`); its
-`GetVehicleInfoArray` bridge reads the resulting native cache. The stock Civic
-settings handler (`Communication.exe` `0xC4600`) checks permission on that
-same application connection before forwarding the settings. A settings ACK
-means the request was accepted; it does not guarantee records will arrive.
-The protocol also defines a noncyclic mode. Vehicle refresh keeps the cyclic
-mode so periodic readings, including the speed used by the parking gate,
-continue after the request.
+The original Connect app configures its cyclic subscription at startup
+(`HLLpaCommunicator.init`, `0x63D7C`); `GetVehicleInfoArray` reads its cache.
+**Refresh** refreshes the Vehicle view while the cyclic feed continues. It does
+not resend CAN settings or force an ECU/i-MID update. A fresh authenticated app
+connection permits a new startup configuration. A settings ACK establishes
+acceptance, not receipt or validity of any individual field.
 
-The OBD Gauges home tile requests RPM, coolant temperature, accelerator pedal
-position, intake air temperature, native-scaled barometric pressure and VTEC
-status at a target 10 Hz. Intake and VTEC use extra fields from the native CAN
-layouts. The gauges use HondaLink. See the [OBD guide](../plugins/obd/README.md)
-for conversions, freshness and fullscreen controls.
+The OBD gauge renderer reads RPM, coolant, pedal position and native-scaled
+barometric pressure from the same one-second feed. Extra intake-temperature and
+VTEC mask bits are not requested by the validated native configuration and must
+remain unknown. The gauge renderer/IPC can run faster than the actual samples.
+See the [OBD guide](../plugins/obd/README.md).
 
-Projection adds its own read-only requests while a bundled worker is running.
+Projection reads the shared startup feed while a bundled worker is running.
 **Follow headlights** uses the HondaLink illumination signal and is on by
 default. **Use car built-in GPS** is off by default. With it on, both projection
 workers can receive fresh coordinates and CarPlay can include fresh speed in
@@ -119,8 +153,18 @@ in-car test mapping. CarPlay parking-brake forwarding remains unverified.
 [CarPlay vehicle data](../plugins/carplay/README.md#vehicle-data) ·
 [Android Auto](../plugins/android-auto/README.md)
 
-Outside full diagnostics, HLauncher combines the masks for active consumers
-and clears the subscription when none remain. An active gauge or speed
-request uses a 100 ms interval. Illumination or GPS alone uses a one-second
-interval. These are requested intervals. Use receive timestamps to measure
-what the radio actually delivers.
+All consumers keep independent freshness checks on the shared feed. Received
+timestamps establish the actual cadence; no consumer changes its interval or
+masks after startup. The one-second native interval replaces the unvalidated
+per-screen 100 ms reconfiguration requests.
+
+## Verified Civic Si readings
+
+The [2014 Civic Si compatibility record](vehicle-compatibility.md#live-telemetry-verified-on-the-2014-civic-si)
+and [complete 168-entry availability inventory](vehicle-live-2014-civic-si.json)
+record actual live findings from December 1, 2026. In particular, 30% cluster
+oil life was continuous, while B12 appeared and disappeared with the i-MID
+Maintenance info screen. Fresh raw maintenance flags changed with that screen;
+HLauncher kept the same accepted full subscription. A saved display value at
+boot is not proof of fresh receipt. The startup fix was installed persistently
+and verified after a real Pi reboot. Evidence and raw captures remain on OMV.

@@ -108,9 +108,9 @@ def system(ui):
 def protocols(ui):
     p=page_for(ui,'HondaLink diagnostics',ui.system_diagnostics)
     s=ui.protocols.snapshot()
-    for i,title in enumerate(('Connection','Vehicle data','Calls / mic','Traffic','Integration')):
-        x=24+i*136
-        p.button((x,112,x+128,156),title,lambda i=i:ui.protocol_tab(i),selected=i==ui.protocol_page,size=16)
+    for i,title in enumerate(('Connection','Vehicle data','Calls / mic','Traffic','Integration','Steering')):
+        x=24+i*112
+        p.button((x,112,x+106,156),title,lambda i=i:ui.protocol_tab(i),selected=i==ui.protocol_page,size=15)
     if ui.protocol_page==0:
         rows=[('HondaLink','Connected' if s['connected'] else 'Waiting for radio'),
               ('Authentication','Verified' if ui.host.session.get('authenticated') else 'Waiting'),
@@ -135,6 +135,9 @@ def protocols(ui):
         for i,row in enumerate(rows):p.info(176+i*34,*row)
         p.text((24,320),'Voice output',16)
         p.button((252,312,696,356),'Hands-free' if ui.voice_audio.output=='sco' else 'HDMI',ui.toggle_voice_output,size=18)
+    elif ui.protocol_page==5:
+        from .steering import draw
+        draw(ui,p,s)
     elif ui.protocol_page==4:
         from .integration import draw
         draw(ui,p,s)
@@ -145,9 +148,10 @@ def protocols(ui):
     p.text((24,366),p.fit(f"{s['status']} · {s['saved']} saved · {s['dropped']} dropped",672,14),14)
     if s['last_marker']:p.text((24,386),p.fit('Marked: '+s['last_marker'],672,13),13)
     p.button((24,412,240,456),'Stop recording' if s['recording'] else 'Start recording',ui.toggle_protocol_capture,size=18)
-    p.button((252,412,456,456),'Mark test step',ui.mark_protocol_step,size=18)
-    p.button((468,412,696,456),'Test Siri' if ui.protocol_page==2 else 'Debug menu',
-             (lambda:ui.test_radio_button('voice_assistant')) if ui.protocol_page==2 else ui.debug_tools,size=18)
+    p.button((252,412,456,456),'Mark key test' if ui.protocol_page==5 else 'Mark test step',
+             ui.mark_steering_test if ui.protocol_page==5 else ui.mark_protocol_step,size=18)
+    p.button((468,412,696,456),'Test Siri' if ui.protocol_page==2 else 'Clear view' if ui.protocol_page==5 else 'Debug menu',
+             (lambda:ui.test_radio_button('voice_assistant')) if ui.protocol_page==2 else ui.clear_steering_test if ui.protocol_page==5 else ui.debug_tools,size=18)
     present(ui,p)
 
 
@@ -158,7 +162,8 @@ def hardware(ui):
     if kind=='menu':
         draw_rows(ui,p,[Row('Diagnostics',ui.diagnostics_menu)]+[Row(title,lambda target=target:ui.debug_tools(target)) for title,target in
                         (('Audio','audio'),('Video colors','colors'),('Radio buttons','inputs'),('Radio volume (experimental)','volume'))]+[
-                            Row('HondaLink vehicle data',lambda:(ui.protocol_tab(1),ui.protocol_tests()))])
+                            Row('HondaLink vehicle data',lambda:(ui.protocol_tab(1),ui.protocol_tests())),
+                            Row('Steering diagnostics',lambda:(ui.protocol_tab(5),ui.protocol_tests()))])
     elif kind=='audio':
         p.text((24,128),'Play a one-second tone through HDMI',19)
         for i,label in enumerate(('Left','Right','Stereo')):

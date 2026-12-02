@@ -97,9 +97,11 @@ class Launcher:
         self.vehicle_refresh_serial = 0
         self.vehicle_refresh_at = float('-inf')
         self.host.projection_night_mode = self.projection_night_mode
+        self.steering_marker_index = 0
         self.protocol_page = 0
         self.integration_tab = 'Display'
         self.request_hondalink_display_test = None
+        self.vehicle_frame_id = None
         self.vehicle_data_tab = 0
         self.vehicle_signal_id = 44
         self.protocol_marker_index = 0
@@ -1058,6 +1060,17 @@ class Launcher:
         self.protocol_page = page
         self.draw()
 
+    def clear_steering_test(self):
+        self.protocols.clear_steering()
+        self.draw()
+
+    def mark_steering_test(self):
+        labels = ('Mode via SOURCE + MENU', 'VOL− held', 'Release', 'VOL+ held',
+                  'Release', 'SOURCE', 'Left', 'Right', 'MENU', 'Test complete')
+        self.protocols.marker('Steering: ' + labels[self.steering_marker_index % len(labels)])
+        self.steering_marker_index += 1
+        self.draw()
+
     def set_integration_tab(self, tab):
         self.integration_tab = tab
         self.draw()
@@ -1087,6 +1100,17 @@ class Launcher:
 
     def vehicle_tab(self, tab):
         self.vehicle_data_tab = tab
+        self.draw()
+
+    def vehicle_frame_select(self, ident=None):
+        self.vehicle_frame_id = ident
+        self.draw()
+
+    def toggle_vehicle_firmware_probe(self):
+        if not self.prefs.data['debug_mode']:
+            return
+        self.prefs.data['vehicle_firmware_probe'] = not self.prefs.data.get('vehicle_firmware_probe', False)
+        self.prefs.save()
         self.draw()
 
     def vehicle_select(self, api_id):

@@ -30,9 +30,152 @@ Unknown HFP observations retain command names only, with destinations withheld.
 AVRCP observations retain header/operation identifiers, not metadata contents.
 
 The stock steering-mode report is Honda message C1 with payload 00 01 64 MODE.
-Its numeric value appears in diagnostics. It is not a physical key event, and
-HLauncher does not transmit guessed mode-change requests. Value 0 was present in
-saved in-car logs; the meaning of that value has not been established.
+Its raw numeric value appears in diagnostics. It is a mode report, separate
+from physical key events and CAN subscriptions. HLauncher does not transmit
+guessed mode-change requests.
+
+On December 1, 2026 the owner held steering-wheel SOURCE + MENU and photographed
+the factory radio alternating between audio control mode and smartphone control
+mode. Both toast strings occur verbatim in the matched SD firmware. The saved
+capture contains raw mode transitions at 20:14:45 UTC (1), 20:14:54 UTC (0) and
+20:15:00 UTC (1), while normal CAN reception continued. Communication.exe
+`0x6EDF0 → 0xB9DDC → 0xB9970` forwards/reports the mode; `0x12BF44 → 0x1651C4`
+serializes `C1 00 01 64 MODE`. This is not an instruction to alter CAN settings.
+
+The original SDK exposes a steering-mode getter/listener and steering Up, Down,
+Left, Right and Enter key constants (38, 40, 37, 39, 13). Its key-action bridge
+emits DOM `keydown` events, supporting smartphone/app navigation as the intended
+control context. The public SDK mode enum is UNKNOWN=0, AUDIO=1, APP=2; the follow-up IPA trace below verifies
+the native conversion from wire 0/1. Do not assign public SDK enum meanings
+directly to the wire byte. Next/Previous media press/release
+events were recorded at 20:12:39 UTC before
+these toggles; their physical origin was not established. No directional/volume
+key events were identified. The owner clarified that no steering keys were
+pressed after changing modes, so this was not a test of VOL+/VOL− delivery,
+encoding or repeat behavior. HLauncher has no complete directional
+key navigation implementation yet. The later controlled test below establishes
+a separate receive-only app-key decoder.
+
+The separate HMIManager `0xDA610` steering-volume mode command belongs to
+`UIVoice_VoiceOutput` and its Honda NA subclass. Its relationship to the global
+SOURCE + MENU switch has not been established. Preserve this distinction when
+investigating volume support. Research exports and capture timeline are saved
+outside Git under `radio-research/steering-control-mode-2026-12-01` on OMV.
+
+## Controlled Civic test and decoded app keys
+
+The later December 1 test established the **wire** mode meanings directly:
+raw 0 is factory audio control (VOL+/VOL− changed the factory volume); raw 1
+is smartphone/app control (the same ordered taps sent app-key packets without
+changing factory volume). These wire values differ from the public SDK enum.
+
+The radio sends Honda message `0x41` with a three-byte payload. The matched
+SD `Communication.exe` serializer at `0x196DE0` writes `00 key detail` and
+sends exactly three bytes; the observed detail byte is `00`.
+
+| Owner-identified button | Payload | Decoded app input |
+| --- | --- | --- |
+| VOL+ | `00 06 00` | Up |
+| VOL− | `00 07 00` | Down |
+| Left | `00 08 00` | Left |
+| Right | `00 09 00` | Right |
+| SOURCE (isolated repeated presses) | `00 03 00` | Select / SOURCE |
+
+The four directions were verified with an ordered tap sequence in smartphone
+mode. In audio mode the left/right taps produced ordinary iAP Previous/Next
+press/release events. The app-key packets are individual observations; detail
+`00` is not labelled press, release or repeat without additional evidence.
+HLauncher emits `honda_steering_key` and displays these verified names but does
+not turn them into native-volume commands or forward new actions to plugins.
+The first decoder accepted only these five codes with the observed prefix/detail.
+The follow-up IPA mapping below extends this to Menu, Back and long actions;
+other forms remain raw candidates.
+
+A later mixed phone/other-button sample produced raw `00 05 00` and HFP
+voice-assistant activate/deactivate events. The later IPA trace identifies code 5 as Back semantically; its physical
+button remains unconfirmed. The current decoder labels the semantic input Back
+without claiming which physical button sent it. MENU was followed by a return to raw mode 0 without a
+separate `0x41` MENU packet in that interval; INFO has no confirmed event.
+Neither `ST_SW` nor `IMID_AUDIOSW` arrived during these tests. The successful
+path is app input, not those raw CAN records. Full capture and test annotations
+are outside Git at `radio-research/steering-live-20261201-234126` on OMV.
+
+### Follow-up Connect IPA receive trace
+
+Read-only analysis of HondaLink Connect 1.0.0 confirms that
+`PComKeyManager::keyNotify:` (`0xA059C`) handles message `0x41`, subtype 0.
+Its key dispatcher (`0xA0C9C`) names codes 3–9 as Enter, Menu, Back, Up,
+Down, Left and Right. Option 1 selects `PKeyLongAction`; the observed option
+0 takes `PKeyAction`. This does not establish press/release or repeat timing.
+`setKeyNotification:withKeyOption:` (`0xA0FC8`) posts the key notification.
+`HLVehicleAccess` (`0x65EB8`) and its web bridge (`0x504D0`) translate these
+into keyboard values; bundled `honda.min.js` emits DOM `keydown`. The bundled
+`key_event.html` contains a listener displaying these navigation key names.
+
+The native `HLAppDelegate::onVehicleKeyAction:` (`0x8B948`) is an empty
+handler. SDK event delivery therefore does not prove that every Connect
+screen implements directional navigation. An active consumer must handle it.
+The code supports application navigation, rather than changing phone volume.
+Reusing the wheel buttons for either audio or app navigation explains the
+switch as an inference from the code and controlled test.
+
+`LPACommunicator` block `0xD0814` explicitly converts wire 0 to SDK AUDIO=1,
+wire 1 to APP=2, and other values to UNKNOWN=0. Changed values pass through
+`HLLpaCommunicator` (`0x64968`), `HLHeadUnit` (`0x78B68`) and the web bridge
+(`0x4A750`), which emits event 701 and `mode` for JS `stermode` listeners.
+The getter (`0x4A4B8`) returns UNKNOWN when outside on-vehicle mode.
+
+Honda's [2014 Civic technology reference, printed page 23](https://techinfo.honda.com/rjanisis/pubs/QS/R014B2QS.pdf#page=13)
+documents volume buttons doubling as menu scrolling and SOURCE as menu
+selection. Searches did not locate public instructions for the specific
+photographed smartphone/audio mode switch or SOURCE + MENU chord. Related
+menu controls are not evidence of that exact procedure. Native exports and
+research notes are outside Git on OMV at
+`radio-research/steering-ipa-receive-trace-2026-12-01`.
+
+### Can HLauncher change the mode?
+
+No supported phone-to-radio mode setter was found in the audited SDK or stock
+Civic command path. Recovered `HeadUnitCooperation` actions comprise destination,
+navigation and mode getters, connection status, and navigation/phone requests.
+The steering-mode API provides get/listen only. `C1 00 01 64 MODE` is outgoing
+from the radio; sending its reversed/guessed form is not a verified command.
+The stock C2 short-command parser accepts only types `00`, `14`, `16`, `17`,
+`1E` and rejects type `64`; its consumer has no steering-mode-set branch.
+IPILib ordinal 2631 (`0x41603DA0`) is a four-byte internal IPC getter using
+request `0x0802`, not an exposed Bluetooth mode setter. No radio-side bridge
+was implemented or tested. HLauncher currently observes the mode; use the
+factory wheel controls to switch it. This is a scoped negative result, not
+proof that every firmware build or another internal interface lacks a setter.
+
+
+## Steering test view
+
+Enable Debug mode and open Settings → System → Diagnostics → HondaLink →
+**Steering**. Hardware tests → **Steering diagnostics** opens the same view.
+It shows the live-verified audio/smartphone mode and a receive-only directional
+pad (Up / VOL+, Down / VOL−, Left, Right, Enter / SOURCE), plus Menu and Back.
+Menu/Back labels are SDK semantics; their physical wheel mapping is unverified.
+Each tile flashes for 0.8 seconds after receipt, then returns to its per-key
+count. Repeated events renew the flash. This is an arrival indicator, not a
+held/released state. The latest app input shows its action, age, count and raw
+`0x41` payload. Long action (option 1) is identified using the IPA decoder;
+unknown options and codes remain raw observations.
+
+The indicators replace the old selectable event list. They have no touch
+callbacks and never synthesize or forward inputs. Incoming app keys are used
+only by diagnostics: no navigation, volume change or plugin action is bound.
+Media, unknown packets, mode changes and raw CAN candidates continue to be
+captured by the existing recorder and retained in its bounded history; they
+do not light app-key tiles. Connection changes clear tile state and live mode.
+
+**Mark key test** keeps the existing test annotation sequence. A marker is an
+annotation, not proof a button was pressed. **Clear view** clears displayed
+history, key counts and pulses while preserving live mode and saved capture.
+No new polling, subscriptions, Bluetooth replies or mode-change commands are
+introduced by this display. Use the existing recording control to save events.
+
+
 
 CarPlay explicitly subscribes to next/previous, play/pause, play, pause, stop
 (pause), assistant, answer and end/reject and maps them to dongle commands.

@@ -1,6 +1,7 @@
 """iAP identification and HondaLink application-session state machine."""
 
 from .frames import frame as honda_frame, Frames as HondaFrames
+from .steering import decode_key as decode_steering_key
 import subprocess
 import time
 from pathlib import Path
@@ -532,6 +533,10 @@ class StartProbe:
                                 self.vehicle_subscription.observe(sid, mid, body, events, self.send_honda, replies)
                             # Stock Communication.exe: b9970 ->12bf44 ->1651c4.
                             # This reports the radio's mode; it is not a button or enable request.
+                            if mid == 0x41 and self.sessions[sid][1] in (GENERAL, HONDALINK):
+                                key = decode_steering_key(body)
+                                if key is not None:
+                                    events.append(dict(state='honda_steering_key', session=sid, **key))
                             if mid == 0xC1 and len(body) == 4 and body[:3] == b"\x00\x01\x64":
                                 events.append(dict(state="honda_steering_mode",session=sid,mode=body[3]))
                             if (

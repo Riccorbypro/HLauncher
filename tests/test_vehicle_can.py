@@ -92,7 +92,7 @@ class VehicleCAN(unittest.TestCase):
         probe.vehicle_scope = lambda: 'illumination'
         events, _ = self.authenticate(probe)
         queued = next(event for event in events if event['state'] == 'honda_can_subscription_queued')
-        self.assertEqual(queued['payload'], '0200000a0101000112f854500008c000000000000000')
+        self.assertEqual(hashlib.sha256(bytes.fromhex(queued['payload'])).hexdigest(), FIXTURE['payload_sha256'][0])
         diagnostics = ProtocolDiagnostics()
         key = probe.vehicle_subscription.keys[257]
         for raw, expected in ((b'\x00', False), (b'\x40', True), (b'\xc0', True), (b'\x80', False),
@@ -106,90 +106,91 @@ class VehicleCAN(unittest.TestCase):
         probe.vehicle_subscription.requests[257]['at'] -= 1
         probe.vehicle_scope = lambda: 'gauges_illumination'
         events, _ = probe.sync_vehicle_scope()
-        queued = next(event for event in events if event['state'] == 'honda_can_subscription_queued')
+        self.assertFalse(events)
         self.assertIn(ILLUMINATION_ID, queued['can_ids'])
         self.assertIn(0x324, queued['can_ids'])
-        diagnostics.observe(queued)
         self.assertTrue(diagnostics.illumination_night_mode())
         self.assertFalse(diagnostics.illumination_night_mode(now=10**12))
         diagnostics.observe(dict(state='iap_data_session_closed', session=257))
         self.assertFalse(diagnostics.illumination_night_mode())
 
-    def test_consumer_scopes_request_only_gauge_bits_and_stop_when_unused(self):
-        scope=['off'];p=self.probe();p.vehicle_scope=lambda:scope[0]
-        events,_=self.authenticate(p,flags=26)
-        self.authenticate(p,flags=18)
-        self.assertFalse(p.vehicle_subscription.requests)
-        scope[0]='gauges';events,replies=p.sync_vehicle_scope()
-        queued=[e for e in events if e['state']=='honda_can_subscription_queued']
-        self.assertEqual(len(queued),1)
-        self.assertEqual(queued[0]['api_ids'],(44,40,167,1002,12,1003))
-        self.assertEqual(queued[0]['can_ids'],[0x17c,0x320,0x324,0x454,0x12f85050,0x12f85150])
-        self.assertEqual(queued[0]['interval_seconds'],.1)
-        self.assertEqual(queued[0]['payload'],
-            '02000001010100060000017c0108ff00ffff00000000'
-            '0000032001080040000000000000000003240108ffff000000000000'
-            '00000454010800ff00000000000012f85050000600ffff000000'
-            '12f851500005000000ff00')
-        self.assertEqual(p.sync_vehicle_scope(),([],[]))
-        key=p.vehicle_subscription.keys[257]
-        raw=can_data([(0x17c,bytes(8)),(0x324,bytes(8)),(0x454,bytes(8)),(0x99f00007,bytes(19))],key=key)
-        events,_=p.feed(incoming(257,0xc1,raw))
-        data=next(e for e in events if e['state']=='honda_can_data')
-        self.assertEqual(len(data['records']),3)
-        self.assertEqual({k for r in data['records'] for k in r['signals']},{'40','12','44','167','1002'})
-        cache=SignalCache();cache.update(data['records'],100,257)
-        self.assertEqual([r['api_id'] for r in cache.snapshot(100)if r['received']],[12,40,44,167])
-        p.vehicle_subscription.requests[257]['at']-=1
-        scope[0]='diagnostics';events,_=p.sync_vehicle_scope()
-        self.assertEqual(len([e for e in events if e['state']=='honda_can_subscription_queued']),2)
-        p.vehicle_subscription.requests[257]['at']-=1
-        scope[0]='off';events,_=p.sync_vehicle_scope()
-        self.assertEqual(events[-1]['payload'],'0200000a0100')
-        self.assertEqual(events[-1]['can_ids'],[])
-        self.assertEqual(p.sync_vehicle_scope(),([],[]))
-        self.assertFalse(any(e['state']=='honda_can_data' for e in p.feed(incoming(257,0xc1,raw))[0]))
-
-    def test_vehicle_retry_and_manual_refresh_use_the_authorized_session(self):
+    def test_full_native_feed_starts_before_ui_and_survives_every_consumer_change(self):
+        scope = ['off']
         probe = self.probe()
-        probe.vehicle_scope = lambda: 'vehicle'
+        probe.vehicle_scope = lambda: scope[0]
         events, _ = self.authenticate(probe)
-        request = probe.vehicle_subscription.requests[257]
-        first = [event for event in events if event['state'] == 'honda_can_subscription_queued']
-        self.assertEqual(len(first), 2)
-        self.assertTrue(all(event['session'] == 257 for event in first))
-        with patch('hlauncher.protocol.session.time.monotonic', return_value=request['at'] + 5.1):
-            events, replies = probe.sync_vehicle_scope()
-            fallback = [event for event in events if event['state'] == 'honda_can_subscription_queued']
-            self.assertEqual(len(replies), 2)
-            self.assertEqual([event['settings_count'] for event in fallback], [4, 4])
-            self.assertEqual(fallback[0]['can_ids'], first[0]['can_ids'])
-            self.assertEqual(fallback[0]['cycle'], 10)
-            self.assertEqual(probe.sync_vehicle_scope(refresh=1), ([], []))
-        request = probe.vehicle_subscription.requests[257]
-        with patch('hlauncher.protocol.session.time.monotonic', return_value=request['at'] + 12):
-            self.assertEqual(probe.sync_vehicle_scope(), ([], []))
-            events, replies = probe.sync_vehicle_scope(refresh=1)
-            self.assertEqual(len(replies), 2)
-            self.assertEqual(events[-1]['settings_count'], 4)
-            self.assertEqual(probe.sync_vehicle_scope(refresh=1), ([], []))
+        queued = [e for e in events if e['state'] == 'honda_can_subscription_queued']
+        self.assertEqual([hashlib.sha256(bytes.fromhex(e['payload'])).hexdigest()
+                          for e in queued], FIXTURE['payload_sha256'])
+        self.assertEqual(queued[0]['api_ids'], tuple(range(1, 169)))
+        self.assertEqual(queued[0]['interval_seconds'], 1)
+        probe.feed(incoming(257, 0xc1, bytes.fromhex('0200c0')))
+        for consumer in ('identity', 'driving_identity', 'gauges', 'vehicle', 'diagnostics', 'off'):
+            scope[0] = consumer
+            with self.subTest(consumer=consumer):
+                self.assertEqual(probe.sync_vehicle_scope(refresh=1), ([], []))
+        key = probe.vehicle_subscription.keys[257]
+        events, _ = probe.feed(incoming(257, 0xc1, can_data([
+            (0x324, bytes.fromhex('3800000000000000')),
+            (0x12f96750, bytes.fromhex('82270f800030'))], key=key)))
+        values = {k: v for e in events if e['state'] == 'honda_can_data'
+                  for r in e['records'] for k, v in r['signals'].items()}
+        self.assertEqual((values['40'], values['72']), (16, 8))
+
+    def test_missing_data_rejection_and_refresh_never_repeat_connection_settings(self):
+        for response in (None, '0200c0', '0201c8'):
+            with self.subTest(response=response):
+                probe = self.probe()
+                self.authenticate(probe)
+                if response:
+                    probe.feed(incoming(257, 0xc1, bytes.fromhex(response)))
+                request = probe.vehicle_subscription.requests[257]
+                with patch('hlauncher.protocol.session.time.monotonic', return_value=request['at'] + 60):
+                    self.assertEqual(probe.sync_vehicle_scope(refresh=1), ([], []))
+                    self.assertEqual(probe.sync_vehicle_scope(refresh=2), ([], []))
+                self.assertFalse(probe.vehicle_subscription.needs_request(257, 'vehicle', request['at'] + 60))
 
     def test_vehicle_uses_the_live_tested_sdk_masks_and_diagnostic_presets(self):
         payloads = subscription_payloads('vehicle', standard=True)
         self.assertEqual([hashlib.sha256(raw).hexdigest() for raw in payloads],
                          FIXTURE['payload_sha256'])
 
-    def test_identity_only_data_does_not_suppress_the_bounded_vehicle_retry(self):
+    def test_closing_app_session_allows_one_full_request_on_reauthentication(self):
+        probe = self.probe()
+        self.authenticate(probe)
+        probe.close_session(257)
+        probe.sessions[257] = (2, HONDALINK)
+        probe.honda_stage[257] = 'session_start_notified'
+        events, _ = self.authenticate(probe)
+        queued = [e for e in events if e['state'] == 'honda_can_subscription_queued']
+        self.assertEqual([hashlib.sha256(bytes.fromhex(e['payload'])).hexdigest()
+                          for e in queued], FIXTURE['payload_sha256'])
+
+    def test_sparse_feed_keeps_original_request_and_later_minder_is_decoded(self):
+        probe = self.probe()
+        self.authenticate(probe)
+        probe.feed(incoming(257, 0xc1, bytes.fromhex('0200c0')))
+        key = probe.vehicle_subscription.keys[257]
+        probe.feed(incoming(257, 0xc1, can_data([
+            (0x99f00007, b'TEST'), (ILLUMINATION_ID, bytes(8))], key=key)))
+        request = probe.vehicle_subscription.requests[257]
+        with patch('hlauncher.protocol.session.time.monotonic', return_value=request['at'] + 20):
+            self.assertEqual(probe.sync_vehicle_scope(), ([], []))
+        events, _ = probe.feed(incoming(257, 0xc1, can_data([
+            (0x12f96750, bytes.fromhex('82270f800030'))], key=key)))
+        record = next(e for e in events if e['state'] == 'honda_can_data')['records'][0]
+        self.assertEqual(record['signals']['72'], 8)
+
+    def test_accepted_minder_feed_keeps_native_vehicle_subscription(self):
         probe = self.probe()
         probe.vehicle_scope = lambda: 'vehicle'
         self.authenticate(probe)
+        probe.feed(incoming(257, 0xc1, bytes.fromhex('020000')))
         key = probe.vehicle_subscription.keys[257]
-        probe.feed(incoming(257, 0xc1, can_data([(0x99f00007, b'TEST')], key=key)))
+        probe.feed(incoming(257, 0xc1, can_data([
+            (0x12f96750, bytes.fromhex('a00000010000'))], key=key)))
         request = probe.vehicle_subscription.requests[257]
         with patch('hlauncher.protocol.session.time.monotonic', return_value=request['at'] + 6):
-            self.assertEqual(len(probe.sync_vehicle_scope()[1]), 2)
-        request = probe.vehicle_subscription.requests[257]
-        with patch('hlauncher.protocol.session.time.monotonic', return_value=request['at'] + 20):
             self.assertEqual(probe.sync_vehicle_scope(), ([], []))
 
     def test_gauges_and_diagnostics_preserve_minder_readings_for_vehicle(self):
@@ -284,44 +285,25 @@ class VehicleCAN(unittest.TestCase):
                     self.assertEqual(row['source'], source)
                     self.assertEqual(row['value'], records[0]['signals'][str(ident)])
 
-    def test_old_speed_frames_do_not_confirm_a_pending_vehicle_request(self):
+    def test_speed_receipt_does_not_change_pending_settings_status(self):
         probe = self.probe()
-        probe.vehicle_scope = lambda: 'vehicle'
         self.authenticate(probe)
         key = probe.vehicle_subscription.keys[257]
         probe.feed(incoming(257, 0xc1, can_data([(0x12f85050, b'\0')], key=key)))
-        request = probe.vehicle_subscription.requests[257]
-        self.assertTrue(request['signals_received'])
-        self.assertEqual(request['status'], 'pending')
-        with patch('hlauncher.protocol.session.time.monotonic', return_value=request['at']+6):
-            events, _ = probe.sync_vehicle_scope()
-        self.assertTrue(next(e for e in events if e['state']=='honda_can_subscription_queued')['standard'])
+        self.assertEqual(probe.vehicle_subscription.requests[257]['status'], 'pending')
+        self.assertEqual(probe.sync_vehicle_scope(), ([], []))
 
-    def test_extensions_wait_for_acceptance_and_are_excluded_from_standard_retry(self):
+    def test_unrequested_extensions_remain_unknown_even_after_acceptance(self):
         probe = self.probe()
-        probe.vehicle_scope = lambda: 'vehicle'
         self.authenticate(probe)
         key = probe.vehicle_subscription.keys[257]
         raw = can_data([(0x12f95f50, bytes.fromhex('0000000000012345'))], key=key)
-        events, _ = probe.feed(incoming(257, 0xc1, raw))
-        record = next(e for e in events if e['state'] == 'honda_can_data')['records'][0]
-        self.assertNotIn('1009', record['signals'])
-        probe.feed(incoming(257, 0xc1, bytes.fromhex('020000')))
-        events, _ = probe.feed(incoming(257, 0xc1, raw))
-        record = next(e for e in events if e['state'] == 'honda_can_data')['records'][0]
-        self.assertEqual(record['signals']['1009'], 0x12345)
-        probe.feed(incoming(257, 0xc1, bytes.fromhex('020100')))
-        request = probe.vehicle_subscription.requests[257]
-        with patch('hlauncher.protocol.session.time.monotonic', return_value=request['at'] + 6):
-            events, _ = probe.sync_vehicle_scope()
-        queued = [e for e in events if e['state'] == 'honda_can_subscription_queued']
-        self.assertEqual([bytes.fromhex(e['payload']) for e in queued],
-                         list(subscription_payloads('vehicle', standard=True)))
-        self.assertTrue(all(e['standard'] for e in queued))
-        probe.feed(incoming(257, 0xc1, bytes.fromhex('020000')))
-        events, _ = probe.feed(incoming(257, 0xc1, raw))
-        record = next(e for e in events if e['state'] == 'honda_can_data')['records'][0]
-        self.assertNotIn('1009', record['signals'])
+        for response in (None, '0200c0'):
+            if response:
+                probe.feed(incoming(257, 0xc1, bytes.fromhex(response)))
+            events, _ = probe.feed(incoming(257, 0xc1, raw))
+            record = next(e for e in events if e['state'] == 'honda_can_data')['records'][0]
+            self.assertNotIn('1009', record['signals'])
 
     def test_brake_and_fault_reports_received_before_vehicle_are_retained(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -352,8 +334,8 @@ class VehicleCAN(unittest.TestCase):
             for event in probe.feed(incoming(257, 0xc1, raw))[0]:
                 monitor.observe(event)
             snapshot, revision, _ = monitor.vehicle_plugin_snapshot(0)
-            self.assertTrue(set(map(str, BY_ID)).issubset(snapshot['readings']))
-            self.assertEqual(set(snapshot['requested_fields']), set(map(str, BY_ID)))
+            self.assertTrue(set(map(str, range(1, 169))).issubset(snapshot['readings']))
+            self.assertEqual(set(snapshot['requested_fields']), set(map(str, range(1, 169))))
             body = encode(dict(type='vehicle.dashboard', snapshot=snapshot, revision=revision,
                                colors={}, hidden=[], layout='menu'))
             self.assertLessEqual(len(body), MAX_PACKET)
@@ -467,7 +449,7 @@ class VehicleCAN(unittest.TestCase):
         queued=[e for e in events if e['state']=='honda_can_subscription_queued']
         self.assertEqual(len(queued),2)
         self.assertTrue(all(e['receive_only'] and e['api_count']==168 for e in queued))
-        self.assertIn(IMID_AUDIO_SWITCH_ID,queued[0]['can_ids'])
+        self.assertNotIn(IMID_AUDIO_SWITCH_ID,queued[0]['can_ids'])
         self.assertEqual([e['part']for e in queued],[1,2])
         self.assertFalse(any(e['state']=='honda_can_subscription_queued'for e in self.authenticate(p)[0]))
 
@@ -526,37 +508,18 @@ class VehicleCAN(unittest.TestCase):
         self.assertEqual(len(p.vehicle_subscription.tick(r['at']+11)),1)
         self.assertEqual(p.vehicle_subscription.tick(r['at']+12),[])
 
-    def test_driving_subscription_retries_missing_speed_and_stops_after_one_valid_sample(self):
-        for send_speed in (True, False):
-            with self.subTest(send_speed=send_speed):
-                probe = self.probe()
-                probe.vehicle_scope = lambda: 'illumination_driving'
-                self.authenticate(probe)
-                sid = 257
-                requests = probe.vehicle_subscription.requests
-                key = probe.vehicle_subscription.keys[sid]
-
-                # Headlight data and a short speed record do not confirm that speed arrived.
-                raw = can_data([(ILLUMINATION_ID, bytes(8)), (0x158, bytes(4))], key=key)
-                events, _ = probe.feed(incoming(sid, 0xC1, raw))
-                data = next(event for event in events if event['state'] == 'honda_can_data')
-                self.assertNotIn('152', data['records'][-1]['signals'])
-                self.assertEqual(probe.sync_vehicle_scope(), ([], []))
-                requests[sid]['at'] -= 3
-                events, replies = probe.sync_vehicle_scope()
-                self.assertEqual(len(replies), 1)
-                self.assertEqual(events[-1]['speed_retries'], 1)
-
-                if send_speed:
-                    raw = can_data([(0x12F85050, bytes(1))], key=key)
-                    probe.feed(incoming(sid, 0xC1, raw))
-                requests[sid]['at'] -= 5
-                events, replies = probe.sync_vehicle_scope()
-                self.assertEqual(len(replies), 0 if send_speed else 1)
-                if not send_speed:
-                    self.assertEqual(events[-1]['speed_retries'], 2)
-                requests[sid]['at'] -= 10
-                self.assertEqual(probe.sync_vehicle_scope(), ([], []))
+    def test_missing_speed_does_not_reconfigure_the_connection(self):
+        probe = self.probe()
+        probe.vehicle_scope = lambda: 'illumination_driving'
+        self.authenticate(probe)
+        key = probe.vehicle_subscription.keys[257]
+        events, _ = probe.feed(incoming(257, 0xc1, can_data([
+            (ILLUMINATION_ID, bytes(8)), (0x158, bytes(4))], key=key)))
+        data = next(e for e in events if e['state'] == 'honda_can_data')
+        self.assertNotIn('152', data['records'][-1]['signals'])
+        at = probe.vehicle_subscription.requests[257]['at']
+        with patch('hlauncher.protocol.session.time.monotonic', return_value=at + 20):
+            self.assertEqual(probe.sync_vehicle_scope(), ([], []))
 
     def test_diagnostics_acknowledged_and_never_replace_live_readings(self):
         p=self.probe();self.authenticate(p);key=p.vehicle_subscription.keys[257]
