@@ -8,6 +8,8 @@ from pathlib import Path
 import re
 import subprocess
 
+from prepare_btt_image import BOOT_ENV, BOOT_ENV_DROP_IN, BOOT_ENV_UNIT, BOOT_ENV_UNITS
+
 
 def sha256(path):
     with path.open('rb') as data:
@@ -55,6 +57,11 @@ def verify(root, source, base_sha, country):
     env = (root / 'etc/hlauncher.env').read_text().splitlines()
     require(not any(line.startswith('HLAUNCHER_CARHOME_CAN_SCAN=') for line in env),
             'Capability scanning must start disabled')
+    boot_env = root / 'boot/hlauncher.env'
+    require(boot_env.read_text(encoding='ascii') == BOOT_ENV, 'Expected a fresh boot settings template')
+    for unit in BOOT_ENV_UNITS:
+        drop_in = root / f'etc/systemd/system/{unit}.service.d' / BOOT_ENV_DROP_IN
+        require(drop_in.read_text(encoding='ascii') == BOOT_ENV_UNIT, f'Missing boot settings for {unit}')
     boot = (root / 'boot/armbianEnv.txt').read_text()
     require('fdtfile=rockchip/rk3566-bigtreetech-cb2.dtb' in boot and
             'video=HDMI-A-1:720x480-16@60D' in boot, 'Unexpected BTT boot configuration')
@@ -74,6 +81,9 @@ def verify(root, source, base_sha, country):
                                         '-f=${binary:Package} ${Version}\n'], text=True).splitlines()
     manifest = dict(source_commit=commit, source_files_verified=count, vendor_base_sha256=base_sha,
                     board='btt-pi2', wifi_country=country, native_sha256=binaries,
+                    boot_environment='/boot/hlauncher.env',
+                    carhome_startup_profile=('all-ordinary-can' if 'HLAUNCHER_CARHOME_ALL_STARTUP=1' in env
+                                             else 'standard-carhome'),
                     packages=sorted(packages), physical_board_verified=False)
     data = json.dumps(manifest, indent=2) + '\n'
     (root / 'etc/hlauncher-build.json').write_text(data)
