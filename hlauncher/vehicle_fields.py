@@ -22,14 +22,15 @@ DIAGNOSTIC_FIELDS = {'bc-dtc': 'B-CAN trouble codes', 'fc-dtc': 'F-CAN trouble c
 DIAGNOSTIC_KEYS = dict(enumerate(DIAGNOSTIC_FIELDS, 1))
 EXTRA_LABELS = {
     'vin': 'Vehicle VIN', 'head-unit': 'Head-unit ID', 'latitude': 'Latitude', 'longitude': 'Longitude',
-    'brake': 'Parking brake (radio)', '42': 'Engine oil life', '69': 'Minder display status',
+    'brake': 'Parking brake (radio)', '42': 'Engine oil-life code', '69': 'Minder display status',
     '70': 'Minder interval value', '71': 'Minder date unit code', '72': 'Cluster oil-life code',
-    '73': 'Minder type code', '74': 'Minder interval unit code', '75': 'Odometer',
+    '73': 'Minder type code', '74': 'Minder interval unit code', '75': 'Odometer (F-CAN raw)',
     '39': 'Charging system', '43': 'Engine oil pressure', '46': 'Check engine', '2': 'Anti-lock brakes',
     '47': 'Electric power steering', '109': 'Airbag system', '159': 'Brake system',
     '162': 'Stability control', '168': 'Brake fluid', '22': 'Indirect tire pressure warning',
     '130': 'Puncture warning', '139': 'TPMS system fault', '138': 'Severe low pressure',
     '142': 'Trip A distance', '144': 'Estimated range', '132': 'Ignition cycles',
+    '77': 'Outside temperature (raw)', '1009': 'Odometer (cluster raw)',
     '1002': 'Intake temperature', '1003': 'VTEC status',
     '126': 'Front left pressure', '127': 'Front right pressure',
     '128': 'Rear left pressure', '129': 'Rear right pressure',
@@ -47,7 +48,7 @@ _GROUPS = (
                                          14, 15, 20, 23, 24, 25, 48, 49, 50, 67, 78, 79, 94, 110,
                                          111, 112, 131)),
     ('diagnostics', 'Fault codes and freeze frames', tuple(DIAGNOSTIC_FIELDS)),
-    ('mileage', 'Mileage, fuel and trips', (75, 61, 144, 145, 142, 143, 141, 133, *range(51, 61),
+    ('mileage', 'Mileage, fuel and trips', (75, 1009, 61, 144, 145, 142, 143, 141, 133, *range(51, 61),
                                            *range(26, 38))),
     ('powertrain', 'Engine and drivetrain', (40, 44, 12, 21, 62, 63, 64, 140, 152, 167, 4, 38, 45,
                                              *range(95, 102), 1001, 1002, 1003)),
@@ -73,3 +74,14 @@ def unit(field):
     if field in ('latitude', 'longitude'):
         return '°'
     return UNITS.get(int(field), '') if field.isdecimal() else ''
+
+
+def minder_oil_life(code):
+    """Percent from the original Connect app's cluster-code conversion (0xE1EC)."""
+    if type(code) is not int:
+        return None
+    if 1 <= code <= 9:
+        return 110 - 10 * code
+    if 10 <= code <= 13:
+        return 65 - 5 * code
+    return 0 if code == 14 else None

@@ -438,7 +438,7 @@ class PluginHost:
             raise ValueError('Another phone connection attempt is running')
         pending = getattr(self, 'phone_connect_pending', None)
         if pending and pending[0] is worker and time.monotonic() < pending[2]:
-            if attempt.get('request_id') != pending[1] or attempt.get('result') not in ('failed', 'connected', 'skipped'):
+            if attempt.get('request_id') != pending[1] or attempt.get('result') not in ('failed', 'connected', 'session_active', 'skipped'):
                 raise ValueError('Another phone connection attempt is running')
         request = str(time.time_ns())
         if not worker.send(type='host.adapter.connect', request_id=request, address=address):

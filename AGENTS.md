@@ -14,6 +14,9 @@
   in the GitHub release description.
 - Validate the complete release with `scripts/validate_release.py` before upload.
   Do not publish an update-only release or an image with developer SSH access.
+- Keep only one published development release at a time. After publishing and
+  verifying its replacement, remove older development releases, including
+  withdrawn drafts. Preserve stable releases and historical source references.
 
 ## Updater compatibility
 

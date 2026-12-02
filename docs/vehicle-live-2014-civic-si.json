@@ -1,0 +1,1501 @@
+{
+  "schema": 1,
+  "test_date": "2026-12-01",
+  "vehicle": {
+    "year": 2014,
+    "make": "Honda",
+    "model": "Civic Si",
+    "market": "US",
+    "radio": "Original HDMI-equipped HondaLink Display Audio"
+  },
+  "test_conditions": "Parked in ACC; owner compared oil life and B12 to the i-MID. Received zero/false values do not establish support for every named equipment feature.",
+  "source_fix_commit": "328e469",
+  "subscription": {
+    "message_ids": 54,
+    "api_entries": 168,
+    "interval_seconds": 1,
+    "configuration": "Original native ALL masks and three diagnostic presets, sent first once per authenticated app connection"
+  },
+  "received_api_count": 124,
+  "not_received_api_count": 44,
+  "received": [
+    {
+      "api_id": 1,
+      "name": "ABS_EBD_ACT_STATUS",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x000001A4",
+      "source_bus": "F-CAN",
+      "source_signal": "VSA_ABS_EBD_ACT",
+      "samples": 88
+    },
+    {
+      "api_id": 2,
+      "name": "ABS_WARNING_LAMP",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x000001A4",
+      "source_bus": "F-CAN",
+      "source_signal": "VSA_WARN_STATUS_ABS",
+      "samples": 88
+    },
+    {
+      "api_id": 4,
+      "name": "ACCELERATOR_PEDAL_PRESSED_STATUS",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x0000017C",
+      "source_bus": "F-CAN",
+      "source_signal": "ENG_PEDAL_STATUS_PEDAL_PRESSED",
+      "samples": 88
+    },
+    {
+      "api_id": 5,
+      "name": "ACCESSORY_ILLUMINATION_CANCEL_STATUS",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x12F85450",
+      "source_bus": "B-CAN",
+      "source_signal": "C_ILCANCEL",
+      "samples": 88
+    },
+    {
+      "api_id": 6,
+      "name": "ACCESSORY_ILLUMINATION_STATUS",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x12F85450",
+      "source_bus": "B-CAN",
+      "source_signal": "C_ACILL",
+      "samples": 88
+    },
+    {
+      "api_id": 8,
+      "name": "ALL_GUIDE_POINT_INFO_DEMAND",
+      "sample_value": true,
+      "unit": null,
+      "source_message_id": "0x12F95A57",
+      "source_bus": "B-CAN",
+      "source_signal": "C_ALL_GUIDE_POINT_INFO_DEMAND",
+      "samples": 88
+    },
+    {
+      "api_id": 9,
+      "name": "ASSISTANT_SEAT_BELT_REMINDER",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x12F97350",
+      "source_bus": "B-CAN",
+      "source_signal": "C_AS_SEAT_BELT_WRN_RMD",
+      "samples": 88
+    },
+    {
+      "api_id": 12,
+      "name": "ATMOSPHERE_PRESSURE",
+      "sample_value": 91.4,
+      "unit": null,
+      "source_message_id": "0x12F85150",
+      "source_bus": "B-CAN",
+      "source_signal": "C_ATMPRESS",
+      "samples": 88
+    },
+    {
+      "api_id": 13,
+      "name": "AUTO_WIPER_STATUS",
+      "sample_value": 0,
+      "unit": null,
+      "source_message_id": "0x00000294",
+      "source_bus": "F-CAN",
+      "source_signal": "METER_AUTOWIP_STATUS",
+      "samples": 88
+    },
+    {
+      "api_id": 16,
+      "name": "COLLISION_MAX_DECELERATION_X_1",
+      "sample_value": 0,
+      "unit": null,
+      "source_message_id": "0x00000305",
+      "source_bus": "F-CAN",
+      "source_signal": "SRS_EDR_DELTA_VMAX_X_1",
+      "samples": 88
+    },
+    {
+      "api_id": 17,
+      "name": "COLLISION_MAX_DECELERATION_X_2",
+      "sample_value": 0,
+      "unit": null,
+      "source_message_id": "0x00000305",
+      "source_bus": "F-CAN",
+      "source_signal": "SRS_EDR_DELTA_VMAX_X_2",
+      "samples": 88
+    },
+    {
+      "api_id": 18,
+      "name": "COLLISION_MAX_DECELERATION_Y_1",
+      "sample_value": 0,
+      "unit": null,
+      "source_message_id": "0x00000305",
+      "source_bus": "F-CAN",
+      "source_signal": "SRS_EDR_DELTA_VMAX_Y_1",
+      "samples": 88
+    },
+    {
+      "api_id": 19,
+      "name": "COLLISION_MAX_DECELERATION_Y_2",
+      "sample_value": 0,
+      "unit": null,
+      "source_message_id": "0x00000305",
+      "source_bus": "F-CAN",
+      "source_signal": "SRS_EDR_DELTA_VMAX_Y_2",
+      "samples": 88
+    },
+    {
+      "api_id": 22,
+      "name": "DWS_WARNING_LAMP",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x000001A4",
+      "source_bus": "F-CAN",
+      "source_signal": "VSA_WARN_STATUS_DWS",
+      "samples": 88
+    },
+    {
+      "api_id": 37,
+      "name": "ECON_SWITCH_STATUS",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x12F85050",
+      "source_bus": "B-CAN",
+      "source_signal": "C_ECO",
+      "samples": 88
+    },
+    {
+      "api_id": 38,
+      "name": "ENGINE_ACGL_SWITCH_STATUS",
+      "sample_value": true,
+      "unit": null,
+      "source_message_id": "0x00000324",
+      "source_bus": "F-CAN",
+      "source_signal": "ENG_ACGL_SW",
+      "samples": 88
+    },
+    {
+      "api_id": 39,
+      "name": "ENGINE_CHARGE_WARNING",
+      "sample_value": true,
+      "unit": null,
+      "source_message_id": "0x00000400",
+      "source_bus": "F-CAN",
+      "source_signal": "ENG_WARN_CHG_HIP",
+      "samples": 88
+    },
+    {
+      "api_id": 40,
+      "name": "ENGINE_COOLANT_TEMPERATURE",
+      "sample_value": 16,
+      "unit": "\u00b0C",
+      "source_message_id": "0x00000324",
+      "source_bus": "F-CAN",
+      "source_signal": "ENG_ENG_COOLANT_TEMP",
+      "samples": 88
+    },
+    {
+      "api_id": 41,
+      "name": "ENGINE_MULTI_INFO_LAMP_FOR_HIP",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x00000400",
+      "source_bus": "F-CAN",
+      "source_signal": "ENG_WARN_MIL_HIP",
+      "samples": 88
+    },
+    {
+      "api_id": 43,
+      "name": "ENGINE_OIL_PRESSURE_LAMP",
+      "sample_value": true,
+      "unit": null,
+      "source_message_id": "0x00000324",
+      "source_bus": "F-CAN",
+      "source_signal": "ENG_OILPURESSUR_LAMP_METER_INT",
+      "samples": 88
+    },
+    {
+      "api_id": 44,
+      "name": "ENGINE_REVSPEED",
+      "sample_value": 0,
+      "unit": "rpm",
+      "source_message_id": "0x0000017C",
+      "source_bus": "F-CAN",
+      "source_signal": "ENG_ENG_SPEED",
+      "samples": 88
+    },
+    {
+      "api_id": 45,
+      "name": "ENGINE_SCS_SWITCH_STATUS",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x00000324",
+      "source_bus": "F-CAN",
+      "source_signal": "ENG_SW_STATUS_SCS",
+      "samples": 88
+    },
+    {
+      "api_id": 46,
+      "name": "ENGINE_SYSTEM_FAILURE_LAMP",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x0000017C",
+      "source_bus": "F-CAN",
+      "source_signal": "ENG_ENG_FAILCODE_MIL_INT",
+      "samples": 88
+    },
+    {
+      "api_id": 47,
+      "name": "EPS_LAMP",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x0000018E",
+      "source_bus": "F-CAN",
+      "source_signal": "EPS_MID_REQ",
+      "samples": 88
+    },
+    {
+      "api_id": 51,
+      "name": "FUEL_AVERAGE_EFFICIENCY",
+      "sample_value": 14.700000000000001,
+      "unit": null,
+      "source_message_id": "0x12F96150",
+      "source_bus": "B-CAN",
+      "source_signal": "C_TRICOM_AVG_FUELA",
+      "samples": 88
+    },
+    {
+      "api_id": 52,
+      "name": "FUEL_AVERAGE_EFFICIENCY_UNIT",
+      "sample_value": 1,
+      "unit": null,
+      "source_message_id": "0x12F96150",
+      "source_bus": "B-CAN",
+      "source_signal": "C_TRICOM2_UNIT",
+      "samples": 88
+    },
+    {
+      "api_id": 53,
+      "name": "FUEL_CURRENT_DRIVE_EFFICIENCY",
+      "sample_value": 204.70000000000002,
+      "unit": null,
+      "source_message_id": "0x12F96B50",
+      "source_bus": "B-CAN",
+      "source_signal": "C_METER_ECO_AVG_FUEL_CURRENT",
+      "samples": 88
+    },
+    {
+      "api_id": 54,
+      "name": "FUEL_CURRENT_DRIVE_EFFICIENCY_UNIT",
+      "sample_value": 1,
+      "unit": null,
+      "source_message_id": "0x12F96B50",
+      "source_bus": "B-CAN",
+      "source_signal": "C_TRICOM4_UNIT",
+      "samples": 88
+    },
+    {
+      "api_id": 55,
+      "name": "FUEL_INSTANT_EFFICIENCY",
+      "sample_value": 0,
+      "unit": null,
+      "source_message_id": "0x12F96050",
+      "source_bus": "B-CAN",
+      "source_signal": "C_TRICOM_INST_FUEL_TARGET_SEG",
+      "samples": 88
+    },
+    {
+      "api_id": 56,
+      "name": "FUEL_INSTANT_EFFICIENCY_MAX",
+      "sample_value": 6,
+      "unit": null,
+      "source_message_id": "0x12F96050",
+      "source_bus": "B-CAN",
+      "source_signal": "C_TRICOM_INST_FUEL_MAX_VALUE",
+      "samples": 88
+    },
+    {
+      "api_id": 57,
+      "name": "FUEL_INSTANT_EFFICIENCY_UNIT",
+      "sample_value": 1,
+      "unit": null,
+      "source_message_id": "0x12F96050",
+      "source_bus": "B-CAN",
+      "source_signal": "C_TRICOM1_UNIT",
+      "samples": 88
+    },
+    {
+      "api_id": 58,
+      "name": "FUEL_LAST1_DRIVE_EFFICIENCY",
+      "sample_value": 16.7,
+      "unit": null,
+      "source_message_id": "0x12F96B50",
+      "source_bus": "B-CAN",
+      "source_signal": "C_METER_ECO_AVG_FUEL_1",
+      "samples": 88
+    },
+    {
+      "api_id": 59,
+      "name": "FUEL_LAST2_DRIVE_EFFICIENCY",
+      "sample_value": 19.3,
+      "unit": null,
+      "source_message_id": "0x12F96B50",
+      "source_bus": "B-CAN",
+      "source_signal": "C_METER_ECO_AVG_FUEL_2",
+      "samples": 88
+    },
+    {
+      "api_id": 60,
+      "name": "FUEL_LAST3_DRIVE_EFFICIENCY",
+      "sample_value": 19.5,
+      "unit": null,
+      "source_message_id": "0x12F96B50",
+      "source_bus": "B-CAN",
+      "source_signal": "C_METER_ECO_AVG_FUEL_3",
+      "samples": 88
+    },
+    {
+      "api_id": 61,
+      "name": "FUEL_LEVEL",
+      "sample_value": 82,
+      "unit": null,
+      "source_message_id": "0x000001A6",
+      "source_bus": "F-CAN",
+      "source_signal": "METER_FUEL_LEVEL",
+      "samples": 88
+    },
+    {
+      "api_id": 62,
+      "name": "IDLING_STOP_INHIBIT_REASON",
+      "sample_value": 0,
+      "unit": null,
+      "source_message_id": "0x00000320",
+      "source_bus": "F-CAN",
+      "source_signal": "ENG_IS_INH_REASON",
+      "samples": 88
+    },
+    {
+      "api_id": 63,
+      "name": "IDLING_STOP_LAMP",
+      "sample_value": 0,
+      "unit": null,
+      "source_message_id": "0x00000320",
+      "source_bus": "F-CAN",
+      "source_signal": "ENG_IS_RAMP_REQ",
+      "samples": 88
+    },
+    {
+      "api_id": 65,
+      "name": "IGNITION_POWER_METER_STATUS",
+      "sample_value": true,
+      "unit": null,
+      "source_message_id": "0x12F85150",
+      "source_bus": "B-CAN",
+      "source_signal": "C_IG1METER",
+      "samples": 88
+    },
+    {
+      "api_id": 66,
+      "name": "IGNITION_POWER_STATUS",
+      "sample_value": true,
+      "unit": null,
+      "source_message_id": "0x12F81010",
+      "source_bus": "B-CAN",
+      "source_signal": "C_IG1",
+      "samples": 88
+    },
+    {
+      "api_id": 68,
+      "name": "LEFT_TURN_SIGNAL_STATUS",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x0AF87010",
+      "source_bus": "B-CAN",
+      "source_signal": "C_TURNL",
+      "samples": 88
+    },
+    {
+      "api_id": 69,
+      "name": "MAINTENANCE_CONDITION_FOR_DISPLAY",
+      "sample_value": 0,
+      "unit": null,
+      "source_message_id": "0x12F96750",
+      "source_bus": "B-CAN",
+      "source_signal": "C_EW_MAINT",
+      "samples": 88
+    },
+    {
+      "api_id": 70,
+      "name": "MAINTENANCE_DATA",
+      "sample_value": 0,
+      "unit": null,
+      "source_message_id": "0x12F96750",
+      "source_bus": "B-CAN",
+      "source_signal": "C_MAINT_DATA",
+      "samples": 88
+    },
+    {
+      "api_id": 72,
+      "name": "MAINTENANCE_ENGINE_OIL_LIFE",
+      "sample_value": 8,
+      "unit": null,
+      "source_message_id": "0x12F96750",
+      "source_bus": "B-CAN",
+      "source_signal": "C_MAINT_OIL_LIFE",
+      "samples": 88
+    },
+    {
+      "api_id": 73,
+      "name": "MAINTENANCE_TYPE",
+      "sample_value": 1,
+      "unit": null,
+      "source_message_id": "0x12F96750",
+      "source_bus": "B-CAN",
+      "source_signal": "C_MAINT_INFO",
+      "samples": 88
+    },
+    {
+      "api_id": 74,
+      "name": "MAINTENANCE_UNIT",
+      "sample_value": 2,
+      "unit": null,
+      "source_message_id": "0x12F96750",
+      "source_bus": "B-CAN",
+      "source_signal": "C_MAINT_UNIT",
+      "samples": 88
+    },
+    {
+      "api_id": 75,
+      "name": "METER_ODO_DATA",
+      "sample_value": 224568,
+      "unit": null,
+      "source_message_id": "0x00000294",
+      "source_bus": "F-CAN",
+      "source_signal": "METER_ODO_DATA",
+      "samples": 88
+    },
+    {
+      "api_id": 76,
+      "name": "MID_INFO",
+      "sample_value": 0,
+      "unit": null,
+      "source_message_id": "0x12F97350",
+      "source_bus": "B-CAN",
+      "source_signal": "C__MID_INFO",
+      "samples": 88
+    },
+    {
+      "api_id": 78,
+      "name": "PARKING_BRAKE_LAMP",
+      "sample_value": true,
+      "unit": null,
+      "source_message_id": "0x000001A6",
+      "source_bus": "F-CAN",
+      "source_signal": "METER_SW_STATUS_PARK_BRAKE",
+      "samples": 88
+    },
+    {
+      "api_id": 79,
+      "name": "PARKING_BRAKE_REMINDER",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x12F97350",
+      "source_bus": "B-CAN",
+      "source_signal": "C_PARK_BRAKE_WRN_RMD",
+      "samples": 88
+    },
+    {
+      "api_id": 80,
+      "name": "PARKING_BRAKE_STATUS",
+      "sample_value": true,
+      "unit": null,
+      "source_message_id": "0x12F85150",
+      "source_bus": "B-CAN",
+      "source_signal": "C_PBRAKE",
+      "samples": 88
+    },
+    {
+      "api_id": 81,
+      "name": "PASSENGER_SEAT_OCCUPIED_STATUS",
+      "sample_value": true,
+      "unit": null,
+      "source_message_id": "0x00000305",
+      "source_bus": "F-CAN",
+      "source_signal": "SRS_PS_OCCUPIED",
+      "samples": 88
+    },
+    {
+      "api_id": 82,
+      "name": "REPLY_CURRENT_PLACE_INFO",
+      "sample_value": 2,
+      "unit": null,
+      "source_message_id": "0x12F95A57",
+      "source_bus": "B-CAN",
+      "source_signal": "C_REPLY_CURRENT_PLACE_INFO",
+      "samples": 88
+    },
+    {
+      "api_id": 83,
+      "name": "REPLY_GUIDE_POINT_BUFFER_NUM",
+      "sample_value": 15,
+      "unit": null,
+      "source_message_id": "0x12F95A57",
+      "source_bus": "B-CAN",
+      "source_signal": "C_REPLY_GUIDE_POINT_BUFF_NUM",
+      "samples": 88
+    },
+    {
+      "api_id": 84,
+      "name": "REPLY_GUIDE_POINT_INFO",
+      "sample_value": 2,
+      "unit": null,
+      "source_message_id": "0x12F95A57",
+      "source_bus": "B-CAN",
+      "source_signal": "C_REPLY_GUIDE_POINT_INFO",
+      "samples": 88
+    },
+    {
+      "api_id": 85,
+      "name": "RIGHT_TURN_SIGNAL_STATUS",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x0AF87010",
+      "source_bus": "B-CAN",
+      "source_signal": "C_TURNR",
+      "samples": 88
+    },
+    {
+      "api_id": 86,
+      "name": "SEAT_BELT_DRIVER_REMINDER",
+      "sample_value": true,
+      "unit": null,
+      "source_message_id": "0x00000305",
+      "source_bus": "F-CAN",
+      "source_signal": "SRS_DR_BELT",
+      "samples": 88
+    },
+    {
+      "api_id": 87,
+      "name": "SEAT_BELT_DRIVER_STATUS",
+      "sample_value": 1,
+      "unit": null,
+      "source_message_id": "0x00000305",
+      "source_bus": "F-CAN",
+      "source_signal": "SRS_DR_BELT_STATUS",
+      "samples": 88
+    },
+    {
+      "api_id": 88,
+      "name": "SEAT_BELT_PASSENGER1_REMINDER",
+      "sample_value": true,
+      "unit": null,
+      "source_message_id": "0x00000305",
+      "source_bus": "F-CAN",
+      "source_signal": "SRS_PS1_BELT",
+      "samples": 88
+    },
+    {
+      "api_id": 89,
+      "name": "SEAT_BELT_PASSENGER1_STATUS",
+      "sample_value": 1,
+      "unit": null,
+      "source_message_id": "0x00000305",
+      "source_bus": "F-CAN",
+      "source_signal": "SRS_PS1_BELT_STATUS",
+      "samples": 88
+    },
+    {
+      "api_id": 90,
+      "name": "SEAT_BELT_PASSENGER2_REMINDER",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x00000305",
+      "source_bus": "F-CAN",
+      "source_signal": "SRS_PS2_BELT",
+      "samples": 88
+    },
+    {
+      "api_id": 91,
+      "name": "SEAT_BELT_REAR_CENTER_REMINDER",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x00000305",
+      "source_bus": "F-CAN",
+      "source_signal": "SRS_RR_CENTER_BELT",
+      "samples": 88
+    },
+    {
+      "api_id": 92,
+      "name": "SEAT_BELT_REAR_LEFT_REMINDER",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x00000305",
+      "source_bus": "F-CAN",
+      "source_signal": "SRS_RR_LEFT_BELT",
+      "samples": 88
+    },
+    {
+      "api_id": 93,
+      "name": "SEAT_BELT_REAR_RIGHT_REMINDER",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x00000305",
+      "source_bus": "F-CAN",
+      "source_signal": "SRS_RR_RIGHT_BELT",
+      "samples": 88
+    },
+    {
+      "api_id": 94,
+      "name": "SEAT_BELT_REMINDER",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x12F97350",
+      "source_bus": "B-CAN",
+      "source_signal": "C_SEAT_BELT_WRN_RMD",
+      "samples": 88
+    },
+    {
+      "api_id": 95,
+      "name": "SHIFT_POS_DRIVE",
+      "sample_value": 0,
+      "unit": null,
+      "source_message_id": "0x12F85150",
+      "source_bus": "B-CAN",
+      "source_signal": "C_ATD",
+      "samples": 88
+    },
+    {
+      "api_id": 96,
+      "name": "SHIFT_POS_DRIVE1",
+      "sample_value": 0,
+      "unit": null,
+      "source_message_id": "0x12F85150",
+      "source_bus": "B-CAN",
+      "source_signal": "C_AT1",
+      "samples": 88
+    },
+    {
+      "api_id": 97,
+      "name": "SHIFT_POS_DRIVE2",
+      "sample_value": 0,
+      "unit": null,
+      "source_message_id": "0x12F85150",
+      "source_bus": "B-CAN",
+      "source_signal": "C_AT2",
+      "samples": 88
+    },
+    {
+      "api_id": 98,
+      "name": "SHIFT_POS_DRIVE3",
+      "sample_value": 0,
+      "unit": null,
+      "source_message_id": "0x12F85150",
+      "source_bus": "B-CAN",
+      "source_signal": "C_AT3",
+      "samples": 88
+    },
+    {
+      "api_id": 99,
+      "name": "SHIFT_POS_NEUTRAL",
+      "sample_value": 0,
+      "unit": null,
+      "source_message_id": "0x12F85150",
+      "source_bus": "B-CAN",
+      "source_signal": "C_ATN",
+      "samples": 88
+    },
+    {
+      "api_id": 100,
+      "name": "SHIFT_POS_PARKING",
+      "sample_value": 0,
+      "unit": null,
+      "source_message_id": "0x12F85150",
+      "source_bus": "B-CAN",
+      "source_signal": "C_ATP",
+      "samples": 88
+    },
+    {
+      "api_id": 101,
+      "name": "SHIFT_POS_REVERSE",
+      "sample_value": 0,
+      "unit": null,
+      "source_message_id": "0x12F85150",
+      "source_bus": "B-CAN",
+      "source_signal": "C_ATR",
+      "samples": 88
+    },
+    {
+      "api_id": 102,
+      "name": "SRS_AIRBUG_DEPLOY",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x00000039",
+      "source_bus": "F-CAN",
+      "source_signal": "SRS_AIRBAG_DEPLOY",
+      "samples": 88
+    },
+    {
+      "api_id": 103,
+      "name": "SRS_FRONT_COLLISION_DETECT_SENSOR_STATUS",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x00000039",
+      "source_bus": "F-CAN",
+      "source_signal": "SRS_CDS_FRONT",
+      "samples": 88
+    },
+    {
+      "api_id": 104,
+      "name": "SRS_INDICATOR",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x00000039",
+      "source_bus": "F-CAN",
+      "source_signal": "SRS_INDICATOR",
+      "samples": 88
+    },
+    {
+      "api_id": 105,
+      "name": "SRS_REAR_COLLISION_DETECT_SENSOR_STATUS",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x00000039",
+      "source_bus": "F-CAN",
+      "source_signal": "SRS_CDS_REAR",
+      "samples": 88
+    },
+    {
+      "api_id": 106,
+      "name": "SRS_ROLLOVER_COLLISION_DETECT_SENSOR_STATUS",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x00000039",
+      "source_bus": "F-CAN",
+      "source_signal": "SRS_CDS_ROLLOVER",
+      "samples": 88
+    },
+    {
+      "api_id": 107,
+      "name": "SRS_SIDE_AIRBAG_LAMP",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x00000039",
+      "source_bus": "F-CAN",
+      "source_signal": "SRS_SIDEPTT",
+      "samples": 88
+    },
+    {
+      "api_id": 108,
+      "name": "SRS_SIDE_COLLISION_DETECT_SENSOR_STATUS",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x00000039",
+      "source_bus": "F-CAN",
+      "source_signal": "SRS_CDS_SIDE",
+      "samples": 88
+    },
+    {
+      "api_id": 109,
+      "name": "SRS_SYSTEM_FAILURE_LAMP",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x00000039",
+      "source_bus": "F-CAN",
+      "source_signal": "SRS_FAILURE",
+      "samples": 88
+    },
+    {
+      "api_id": 113,
+      "name": "STEERING_ANGLE",
+      "sample_value": 15.0,
+      "unit": "\u00b0",
+      "source_message_id": "0x00000156",
+      "source_bus": "F-CAN",
+      "source_signal": "STR_ANGLE",
+      "samples": 88
+    },
+    {
+      "api_id": 114,
+      "name": "SUBMAINTENANCE_0",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x12F96750",
+      "source_bus": "B-CAN",
+      "source_signal": "C_MAINT_SUBMAINT_0",
+      "samples": 88
+    },
+    {
+      "api_id": 115,
+      "name": "SUBMAINTENANCE_1",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x12F96750",
+      "source_bus": "B-CAN",
+      "source_signal": "C_MAINT_SUBMAINT_1",
+      "samples": 88
+    },
+    {
+      "api_id": 116,
+      "name": "SUBMAINTENANCE_2",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x12F96750",
+      "source_bus": "B-CAN",
+      "source_signal": "C_MAINT_SUBMAINT_2",
+      "samples": 88
+    },
+    {
+      "api_id": 117,
+      "name": "SUBMAINTENANCE_3",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x12F96750",
+      "source_bus": "B-CAN",
+      "source_signal": "C_MAINT_SUBMAINT_3",
+      "samples": 88
+    },
+    {
+      "api_id": 118,
+      "name": "SUBMAINTENANCE_4",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x12F96750",
+      "source_bus": "B-CAN",
+      "source_signal": "C_MAINT_SUBMAINT_4",
+      "samples": 88
+    },
+    {
+      "api_id": 119,
+      "name": "SUBMAINTENANCE_5",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x12F96750",
+      "source_bus": "B-CAN",
+      "source_signal": "C_MAINT_SUBMAINT_5",
+      "samples": 88
+    },
+    {
+      "api_id": 120,
+      "name": "SUBMAINTENANCE_6",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x12F96750",
+      "source_bus": "B-CAN",
+      "source_signal": "C_MAINT_SUBMAINT_6",
+      "samples": 88
+    },
+    {
+      "api_id": 121,
+      "name": "SUBMAINTENANCE_7",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x12F96750",
+      "source_bus": "B-CAN",
+      "source_signal": "C_MAINT_SUBMAINT_7",
+      "samples": 88
+    },
+    {
+      "api_id": 122,
+      "name": "SUBMAINTENANCE_8",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x12F96750",
+      "source_bus": "B-CAN",
+      "source_signal": "C_MAINT_SUBMAINT_8",
+      "samples": 88
+    },
+    {
+      "api_id": 123,
+      "name": "SUBMAINTENANCE_9",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x12F96750",
+      "source_bus": "B-CAN",
+      "source_signal": "C_MAINT_SUBMAINT_9",
+      "samples": 88
+    },
+    {
+      "api_id": 124,
+      "name": "SUBMAINTENANCE_A",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x12F96750",
+      "source_bus": "B-CAN",
+      "source_signal": "C_MAINT_SUBMAINT_A",
+      "samples": 88
+    },
+    {
+      "api_id": 125,
+      "name": "SUBMAINTENANCE_B",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x12F96750",
+      "source_bus": "B-CAN",
+      "source_signal": "C_MAINT_SUBMAINT_B",
+      "samples": 88
+    },
+    {
+      "api_id": 130,
+      "name": "TIRE_PUNCTURE_WARNING_LAMP",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x000001A4",
+      "source_bus": "F-CAN",
+      "source_signal": "VSA_WARN_STATUS_PUNCTURE",
+      "samples": 88
+    },
+    {
+      "api_id": 132,
+      "name": "TOTAL_IG_CYCLE",
+      "sample_value": 15989,
+      "unit": "cycles",
+      "source_message_id": "0x99F00005",
+      "source_bus": "OTHER",
+      "source_signal": null,
+      "samples": 88
+    },
+    {
+      "api_id": 133,
+      "name": "TOTAL_USED_FUEL",
+      "sample_value": 0.0,
+      "unit": null,
+      "source_message_id": "0x00000324",
+      "source_bus": "F-CAN",
+      "source_signal": "ENG_FUEL_USED",
+      "samples": 88
+    },
+    {
+      "api_id": 140,
+      "name": "TRANSMISSION_TYPE",
+      "sample_value": 0,
+      "unit": null,
+      "source_message_id": "0x12F85150",
+      "source_bus": "B-CAN",
+      "source_signal": "C_TRANSMISSION",
+      "samples": 88
+    },
+    {
+      "api_id": 141,
+      "name": "TRIP_A_OVERFLOW_NUM",
+      "sample_value": 0,
+      "unit": null,
+      "source_message_id": "0x12F96150",
+      "source_bus": "B-CAN",
+      "source_signal": "C_METER_ECO_TRIPA_OVERFLOW",
+      "samples": 88
+    },
+    {
+      "api_id": 142,
+      "name": "TRIP_A_VALUE",
+      "sample_value": 316,
+      "unit": null,
+      "source_message_id": "0x12F95F50",
+      "source_bus": "B-CAN",
+      "source_signal": "C_DISPLAY_TRIPA",
+      "samples": 88
+    },
+    {
+      "api_id": 143,
+      "name": "TRIP_A_VALUE_UNIT",
+      "sample_value": true,
+      "unit": null,
+      "source_message_id": "0x12F95F50",
+      "source_bus": "B-CAN",
+      "source_signal": "C_DISPLAY_UNIT",
+      "samples": 88
+    },
+    {
+      "api_id": 144,
+      "name": "TRIP_COMPUTER_RANGE",
+      "sample_value": 220,
+      "unit": null,
+      "source_message_id": "0x12F96250",
+      "source_bus": "B-CAN",
+      "source_signal": "C_TRICOM_RANGE",
+      "samples": 88
+    },
+    {
+      "api_id": 145,
+      "name": "TRIP_COMPUTER_RANGE_UNIT",
+      "sample_value": true,
+      "unit": null,
+      "source_message_id": "0x12F96250",
+      "source_bus": "B-CAN",
+      "source_signal": "C_TRICOM_RANGE_UNIT",
+      "samples": 88
+    },
+    {
+      "api_id": 146,
+      "name": "VEHICLE_GYRO_LAT",
+      "sample_value": 0.2392580709999983,
+      "unit": null,
+      "source_message_id": "0x00000091",
+      "source_bus": "F-CAN",
+      "source_signal": "VSA_LAT_G",
+      "samples": 88
+    },
+    {
+      "api_id": 147,
+      "name": "VEHICLE_GYRO_LAT_ERROR",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x00000091",
+      "source_bus": "F-CAN",
+      "source_signal": "VSA_P_ERR_LAT_G",
+      "samples": 88
+    },
+    {
+      "api_id": 148,
+      "name": "VEHICLE_GYRO_LAT_TEMP_ERROR",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x00000091",
+      "source_bus": "F-CAN",
+      "source_signal": "VSA_T_ERR_LAT_G",
+      "samples": 88
+    },
+    {
+      "api_id": 149,
+      "name": "VEHICLE_GYRO_LON",
+      "sample_value": 0.2392580709999983,
+      "unit": null,
+      "source_message_id": "0x00000091",
+      "source_bus": "F-CAN",
+      "source_signal": "VSA_LON_G",
+      "samples": 88
+    },
+    {
+      "api_id": 150,
+      "name": "VEHICLE_GYRO_LON_ERROR",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x00000091",
+      "source_bus": "F-CAN",
+      "source_signal": "VSA_P_ERR_LON_G",
+      "samples": 88
+    },
+    {
+      "api_id": 151,
+      "name": "VEHICLE_GYRO_LON_TEMP_ERROR",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x00000091",
+      "source_bus": "F-CAN",
+      "source_signal": "VSA_T_ERR_LON_G",
+      "samples": 88
+    },
+    {
+      "api_id": 152,
+      "name": "VEHICLE_SPEED",
+      "sample_value": 0.0,
+      "unit": "km/h",
+      "source_message_id": "0x00000158",
+      "source_bus": "F-CAN",
+      "source_signal": "EAT_TRANS_SPEED",
+      "samples": 88
+    },
+    {
+      "api_id": 153,
+      "name": "VEHICLE_STATUS_BACK",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x12F81010",
+      "source_bus": "B-CAN",
+      "source_signal": "C_BACKLTSW",
+      "samples": 88
+    },
+    {
+      "api_id": 154,
+      "name": "VEHICLE_YAW_RATE",
+      "sample_value": 0.0,
+      "unit": null,
+      "source_message_id": "0x00000091",
+      "source_bus": "F-CAN",
+      "source_signal": "VSA_YAW_1",
+      "samples": 88
+    },
+    {
+      "api_id": 155,
+      "name": "VEHICLE_YAW_RATE_ERROR",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x00000091",
+      "source_bus": "F-CAN",
+      "source_signal": "VSA_P_ERR_YAW1",
+      "samples": 88
+    },
+    {
+      "api_id": 156,
+      "name": "VEHICLE_YAW_RATE_TEMP_ERROR",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x00000091",
+      "source_bus": "F-CAN",
+      "source_signal": "VSA_T_ERR_YAW1",
+      "samples": 88
+    },
+    {
+      "api_id": 157,
+      "name": "VSA_ACC_BRAKE_ACT_STATUS",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x000001A4",
+      "source_bus": "F-CAN",
+      "source_signal": "VSA_ACC_BRAKE_ACT",
+      "samples": 88
+    },
+    {
+      "api_id": 158,
+      "name": "VSA_BA_ACT_STATUS",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x000001A4",
+      "source_bus": "F-CAN",
+      "source_signal": "VSA_BA_ACT",
+      "samples": 88
+    },
+    {
+      "api_id": 159,
+      "name": "VSA_BRAKE_WARNING_LAMP",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x000001A4",
+      "source_bus": "F-CAN",
+      "source_signal": "VSA_WARN_STATUS_BRAKE",
+      "samples": 88
+    },
+    {
+      "api_id": 160,
+      "name": "VSA_CAS_ACT_STATUS",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x000001A4",
+      "source_bus": "F-CAN",
+      "source_signal": "VSA_CAS_ACT",
+      "samples": 88
+    },
+    {
+      "api_id": 161,
+      "name": "VSA_TCS_ACT_STATUS",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x000001A4",
+      "source_bus": "F-CAN",
+      "source_signal": "VSA_VSA_TCS_ACT",
+      "samples": 88
+    },
+    {
+      "api_id": 162,
+      "name": "VSA_WARNING_LAMP",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x000001A4",
+      "source_bus": "F-CAN",
+      "source_signal": "VSA_WARN_STATUS_VSA",
+      "samples": 88
+    },
+    {
+      "api_id": 163,
+      "name": "WIPER_STATUS",
+      "sample_value": 0,
+      "unit": null,
+      "source_message_id": "0x00000294",
+      "source_bus": "F-CAN",
+      "source_signal": "METER_WIPER_STATUS",
+      "samples": 88
+    },
+    {
+      "api_id": 164,
+      "name": "YAW_GYRO_SENSOR_COMPUTER_ERROR",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x00000091",
+      "source_bus": "F-CAN",
+      "source_signal": "VSA_SENSOR_ERR_MC",
+      "samples": 88
+    },
+    {
+      "api_id": 165,
+      "name": "YAW_GYRO_SENSOR_IG_STATUS",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x00000091",
+      "source_bus": "F-CAN",
+      "source_signal": "VSA_SENSOR_STATE_IG",
+      "samples": 88
+    },
+    {
+      "api_id": 166,
+      "name": "YAW_GYRO_SENSOR_NOT_READY",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x00000091",
+      "source_bus": "F-CAN",
+      "source_signal": "VSA_SENSOR_START_UP",
+      "samples": 88
+    },
+    {
+      "api_id": 167,
+      "name": "ACCELERATOR_PEDAL_POSITION",
+      "sample_value": 0.0,
+      "unit": "%",
+      "source_message_id": "0x0000017C",
+      "source_bus": "F-CAN",
+      "source_signal": "ENG_DRIVER_ACPEDAL_POSITION",
+      "samples": 88
+    },
+    {
+      "api_id": 168,
+      "name": "BRAKE_FLUID_WARNING",
+      "sample_value": false,
+      "unit": null,
+      "source_message_id": "0x000001A6",
+      "source_bus": "F-CAN",
+      "source_signal": "METER_SW_STATUS_BRAKE_FLUID",
+      "samples": 88
+    }
+  ],
+  "not_received": [
+    {
+      "api_id": 3,
+      "name": "ACC_SYSTEM_FAILURE_LAMP"
+    },
+    {
+      "api_id": 7,
+      "name": "ADS_LAMP"
+    },
+    {
+      "api_id": 10,
+      "name": "ATF_CHANGE_REQUEST"
+    },
+    {
+      "api_id": 11,
+      "name": "ATF_CHANGE_RESET"
+    },
+    {
+      "api_id": 14,
+      "name": "AVAS_SYSTEM_FAILURE_LAMP"
+    },
+    {
+      "api_id": 15,
+      "name": "CMBS_SYSTEM_FAILURE_LAMP"
+    },
+    {
+      "api_id": 20,
+      "name": "CVT_SYSTEM_FAILURE_LAMP"
+    },
+    {
+      "api_id": 21,
+      "name": "DIFFERENTIAL_OIL_TEMPERATURE"
+    },
+    {
+      "api_id": 23,
+      "name": "E4WD_LAMP"
+    },
+    {
+      "api_id": 24,
+      "name": "E4WD_WARNING_LAMP"
+    },
+    {
+      "api_id": 25,
+      "name": "EAT_SYSTEM_FAILURE_LAMP"
+    },
+    {
+      "api_id": 26,
+      "name": "ECO_ACCELERATOR_ADVICE_NO"
+    },
+    {
+      "api_id": 27,
+      "name": "ECO_ACCELERATOR_SCORE"
+    },
+    {
+      "api_id": 28,
+      "name": "ECO_BRAKE_ADVICE_NO"
+    },
+    {
+      "api_id": 29,
+      "name": "ECO_BRAKE_SCORE"
+    },
+    {
+      "api_id": 30,
+      "name": "ECO_CLASS"
+    },
+    {
+      "api_id": 31,
+      "name": "ECO_IDLING_ADVICE_NO"
+    },
+    {
+      "api_id": 32,
+      "name": "ECO_IDLING_SCORE"
+    },
+    {
+      "api_id": 33,
+      "name": "ECO_LIFETIME_TOTAL_SCORE"
+    },
+    {
+      "api_id": 34,
+      "name": "ECO_MINUTELY_AVERAGE_SCORE"
+    },
+    {
+      "api_id": 35,
+      "name": "ECO_MINUTELY_AVERAGE_SCORE_UPDATE"
+    },
+    {
+      "api_id": 36,
+      "name": "ECO_TOTAL_SCORE"
+    },
+    {
+      "api_id": 42,
+      "name": "ENGINE_OIL_LIFE"
+    },
+    {
+      "api_id": 48,
+      "name": "ESB_BRAKE_WARNING_LAMP"
+    },
+    {
+      "api_id": 49,
+      "name": "ESB_SYSTEM_FAILURE_LAMP"
+    },
+    {
+      "api_id": 50,
+      "name": "FCW_SYSTEM_FAILURE_LAMP"
+    },
+    {
+      "api_id": 64,
+      "name": "IDLING_STOP_STATUS"
+    },
+    {
+      "api_id": 67,
+      "name": "LDW_SYSTEM_FAILURE_LAMP"
+    },
+    {
+      "api_id": 71,
+      "name": "MAINTENANCE_DATE_UNIT"
+    },
+    {
+      "api_id": 77,
+      "name": "OUTSIDE_TEMPERATURE"
+    },
+    {
+      "api_id": 110,
+      "name": "SS30_ACT_INDICATOR"
+    },
+    {
+      "api_id": 111,
+      "name": "SS30_BRAKE_SYSTEM_FAILURE_LAMP"
+    },
+    {
+      "api_id": 112,
+      "name": "SS30_LAMP"
+    },
+    {
+      "api_id": 126,
+      "name": "TIRE_PRESSURE_FL"
+    },
+    {
+      "api_id": 127,
+      "name": "TIRE_PRESSURE_FR"
+    },
+    {
+      "api_id": 128,
+      "name": "TIRE_PRESSURE_RL"
+    },
+    {
+      "api_id": 129,
+      "name": "TIRE_PRESSURE_RR"
+    },
+    {
+      "api_id": 131,
+      "name": "TM_SYSTEM_FAILURE_LAMP"
+    },
+    {
+      "api_id": 134,
+      "name": "TPMS_FL_WARNING"
+    },
+    {
+      "api_id": 135,
+      "name": "TPMS_FR_WARNING"
+    },
+    {
+      "api_id": 136,
+      "name": "TPMS_RL_WARNING"
+    },
+    {
+      "api_id": 137,
+      "name": "TPMS_RR_WARNING"
+    },
+    {
+      "api_id": 138,
+      "name": "TPMS_SERIOUS_LOW_WARNING"
+    },
+    {
+      "api_id": 139,
+      "name": "TPMS_SYSTEM_FAILURE_LAMP"
+    }
+  ],
+  "not_requested": "HLauncher extension APIs above 168 are not requested by this validated configuration; no support conclusion is drawn.",
+  "additional_received_records": [
+    "VIN",
+    "Head-unit identity",
+    "GPS latitude/longitude records (fix validity not established)",
+    "General radio parking-brake status"
+  ],
+  "maintenance": {
+    "cluster_oil_code": 8,
+    "oil_percent": 30,
+    "owner_confirmed_match": true,
+    "screen_closed": {
+      "raw": "82270f800030",
+      "service_codes": ""
+    },
+    "screen_open": {
+      "raw": "82270f858030",
+      "service_codes": "B12"
+    },
+    "screen_closed_again": {
+      "raw": "82270f800030",
+      "service_codes": ""
+    },
+    "independent_code_fetch": "No confirmed HondaLink command found; internal radio frame-read operation exists but is not a proven off-screen code trigger."
+  },
+  "persistent_deployment": {
+    "installed_release": "10179.61478.17641",
+    "kind": "Local two-file application hotfix; not a new signed release",
+    "reboot_verified": true,
+    "temporary_override_present": false,
+    "backups_created": false,
+    "metadata": "/persist/state/native-all-startup-hotfix.json"
+  },
+  "evidence_root": "/Volumes/Files/Honda Radio Research/radio-research/vehicle-data-delivery-2026-12-01",
+  "evidence_artifacts": [
+    {
+      "path": "live-evidence/native-all-success.jsonl",
+      "sha256": "40a8082ec3bd742a36e0cf6ef8329d037e6663146a09e4c6476f07dc6c66d634"
+    },
+    {
+      "path": "live-evidence/live-field-inventory.json",
+      "sha256": "7f648b00d9ffe9bbd3bb8624787ba478040d7792f804bb71875102f468a756d8"
+    },
+    {
+      "path": "persistent-update/live-before-reboot/before-reboot.jsonl",
+      "sha256": "3a55ddd740b0057bac175c5208c4c608411b7050f0fb0179d62025cf1306529d"
+    },
+    {
+      "path": "persistent-update/live-before-reboot/maintenance-screen-transition.json",
+      "sha256": "2515eaf2ab5256f4756c5e71a39ee4130f4161bad819717fb0b57f96a97389f9"
+    },
+    {
+      "path": "persistent-update/live-after-reboot/after-reboot.jsonl",
+      "sha256": "ec6c89abaf5a7978a0416b18502dfe863cd916c5b554d903eb7e571082df2d88"
+    },
+    {
+      "path": "persistent-update/live-after-reboot/reboot-verification.json",
+      "sha256": "9033b16dec77fe9b9da0f8b44e6e0e847f8f0ef607ace83513e97ac85a6bd5fb"
+    }
+  ]
+}

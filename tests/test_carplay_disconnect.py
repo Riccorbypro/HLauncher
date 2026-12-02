@@ -13,6 +13,18 @@ with patch.object(sys,'path',[str(ROOT/'sdk'),str(ROOT/'plugins/carplay'),*sys.p
 
 
 class CarplayDisconnect(unittest.TestCase):
+    def test_session_counter_survives_missing_identity_and_separates_reconnections(self):
+        carplay = backend.CarplayHDMI()
+        for phone_type in (3, 5):
+            before = carplay.metrics()['phone_session']
+            carplay.receive_state(dict(state='phone_connected', phone_type=phone_type))
+            metrics = carplay.metrics()
+            self.assertGreater(metrics['phone_session'], before)
+            self.assertTrue(metrics['phone_connected'])
+            self.assertEqual(metrics['projection_phones'], [])
+            carplay.receive_state(dict(state='phone_disconnected'))
+            self.assertFalse(carplay.metrics()['phone_connected'])
+
     def test_adapter_reports_reach_health_without_inventing_device_support(self):
         carplay = backend.CarplayHDMI()
         carplay.receive_state(dict(state='dongle_software_version', version='fixture-version'))

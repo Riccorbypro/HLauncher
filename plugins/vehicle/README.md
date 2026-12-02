@@ -1,51 +1,55 @@
 # Vehicle
 
 Vehicle is installed and enabled by default. Open it from Home. It uses the
-active HLauncher theme and requests vehicle data from the legacy HondaLink
-session when opened. Vehicle requires both the parking brake and a fresh
+active HLauncher theme and reads vehicle data from the shared legacy HondaLink
+session. Vehicle requires both the parking brake and a fresh
 zero-speed reading. If either is lost, the worker closes and the shared parking
 screen offers Home or reopens Vehicle once both are confirmed.
 
-- **Maintenance** shows engine oil life and instrument cluster service codes.
-  Tap a code for its service description or open the full guide. Definitions
-  come from the [2014 Honda Civic Sedan Owner’s Manual, p. 359](https://techinfo.honda.com/rjanisis/pubs/OM/R0144D/R0144DOM.pdf)
-  for models with i-MID. Refer to the manual for your model if it reports a
-  code that this guide does not cover.
-- **Health** shows reported warning indicators and tire data. Available
-  readings vary by model, equipment and head unit.
-- **Diagnostics** shows fault code reports for body and powertrain networks,
-  plus freeze frames. The page decodes known code fields and makes the
-  received records available for inspection.
-- **Readings** includes all 168 legacy vehicle API fields and additional
-  recovered readings, including raw interval and cluster codes. Raw values
-  are shown where a unit or code mapping is still unknown.
+- **Status** is a single-screen report: oil life, received engine state, coolant
+  temperature, parking-brake state and a compact warning-indicator summary.
+  Missing operating readings are omitted. Oil life prefers the cluster source,
+  with the original HondaLink code conversion and engine-source fallback.
+- **Diagnostics** contains the received Civic warning indicators, body and
+  powertrain trouble-code reports, and freeze frames. Known fault-code fields
+  are decoded; original report records remain available for inspection.
+  Missing reports never count as a fault-free result. Indicator details list
+  only received readings from equipment known on the tested Civic. The stopped
+  engine context is shown because lamps may be on in ACC.
 
-The four overview tabs use short headings and show connection status only when
-needed, without a last-refreshed timestamp. Maintenance
-summary tiles appear only for received values, including legitimate zeroes.
-Service descriptions, indicator details and raw report records remain available
-on tap. Partial warning telemetry stays labelled incomplete.
+Service codes appear as a small link below oil life only while their flags are
+reported. On the tested Civic, **B12** arrives while i-MID **Maintenance info**
+is open, then clears when that screen closes. Cleared flags do not establish
+that no service is due. Tap the button below the percentage for the reported codes’ meanings, then
+tap an individual item for its full description.
+Definitions come from the 2014 Civic Sedan Owner’s Manual, page 359, for i-MID
+models; consult your model's manual for other codes.
+
+The overview follows the [2014 Civic Si live evidence](../../docs/vehicle-compatibility.md#live-telemetry-verified-on-the-2014-civic-si).
+It omits unverified equipment, unavailable tire-pressure panels, and raw
+mileage/fuel/interval figures whose physical units remain unconfirmed.
+The full signal inventory is still available in Debug mode under
+**Settings → System → Diagnostics → HondaLink → Vehicle data**.
+Vehicle has two tabs and no Refresh button; it updates from the shared cyclic
+feed automatically. Opening the page does not reconfigure that feed.
 
 UI polish used [unslop by Damir Sokolovsky (@heydamir)](https://heydamir.design/unslop),
 CC BY 4.0, while retaining HLauncher's radio theme and navigation.
 
 Open **Settings → Plugins → Vehicle** to choose the groups and individual fields
-shown in the plugin. Hide **Tires and TPMS** to remove the section while keeping
-your individual choices saved. Visibility settings affect the display only.
+visible in the plugin. Only the concise status fields and diagnostic reports
+are shown here; the full signal inventory remains in Debug mode. Visibility
+settings affect the display only and preserve incoming readings and saved data.
 
 Vehicle keeps the latest value received for each signal and the latest reports
-per module in `/var/lib/hlauncher/vehicle-last-known.json`. The cache can be
-viewed after a disconnect or reboot. It writes on the first reading, every
+per module in `/var/lib/hlauncher/vehicle-last-known.json`. Gauges, radio status
+and full diagnostics also populate this cache, which can be viewed after a
+disconnect or reboot. It writes on the first reading, every
 30 seconds during use, and when closing the session normally. The cache retains
 the most recent sample time even though the dashboard does not display it.
 
-**Refresh data** asks the head unit to reapply the subscription. The request uses
-the same one-second cyclic receive mode as HondaLink Connect. If the request
-with optional diagnostic context fails to start the normal stream, Vehicle
-retries once with the standard diagnostic presets and the same live signal mask.
-Refresh does not clear the last received values. A dash means there is no value
-in the cache for that field; zero and Off are actual reported values.
-
-The request controls what the radio forwards; it cannot make a module produce
+The subscription starts once per authenticated HondaLink connection, at a
+one-second interval with the standard diagnostic presets. Vehicle reads that
+shared feed and the retained cache. The request cannot make a module produce
 unavailable data or prove a missing warning is off. Forwarding depends on the
 radio, vehicle equipment and operating conditions.

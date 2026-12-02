@@ -52,8 +52,6 @@ def main():
                     if action == 'home':
                         client.home()
                         active = False
-                    elif action == 'refresh':
-                        client.send(type='vehicle.refresh')
                     dirty = True
             if active and dirty and client.free:
                 frame = dashboard.render()

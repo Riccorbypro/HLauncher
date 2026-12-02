@@ -101,9 +101,11 @@ class Launcher:
         self.vehicle_refresh_serial = 0
         self.vehicle_refresh_at = float('-inf')
         self.host.projection_night_mode = self.projection_night_mode
+        self.steering_marker_index = 0
         self.protocol_page = 0
         self.integration_tab = 'Display'
         self.request_hondalink_display_test = None
+        self.vehicle_frame_id = None
         self.vehicle_data_tab = 0
         self.vehicle_signal_id = 44
         self.protocol_marker_index = 0
@@ -914,6 +916,8 @@ class Launcher:
     def request_projection_phone(self, key):
         request = self.host.connect_phone(key)
         self.projection_phone_request = (key, request, time.monotonic()+45)
+        worker = self.host.workers.get('carplay')
+        self.projection_phone_session = (worker, getattr(worker, 'metrics', {}).get('phone_session', 0))
 
     def start_projection(self, engine):
         self.projection_auto_native = False
@@ -1060,6 +1064,17 @@ class Launcher:
         self.protocol_page = page
         self.draw()
 
+    def clear_steering_test(self):
+        self.protocols.clear_steering()
+        self.draw()
+
+    def mark_steering_test(self):
+        labels = ('Mode via SOURCE + MENU', 'VOL− held', 'Release', 'VOL+ held',
+                  'Release', 'SOURCE', 'Left', 'Right', 'MENU', 'Test complete')
+        self.protocols.marker('Steering: ' + labels[self.steering_marker_index % len(labels)])
+        self.steering_marker_index += 1
+        self.draw()
+
     def set_integration_tab(self, tab):
         self.integration_tab = tab
         self.draw()
@@ -1089,6 +1104,17 @@ class Launcher:
 
     def vehicle_tab(self, tab):
         self.vehicle_data_tab = tab
+        self.draw()
+
+    def vehicle_frame_select(self, ident=None):
+        self.vehicle_frame_id = ident
+        self.draw()
+
+    def toggle_vehicle_firmware_probe(self):
+        if not self.prefs.data['debug_mode']:
+            return
+        self.prefs.data['vehicle_firmware_probe'] = not self.prefs.data.get('vehicle_firmware_probe', False)
+        self.prefs.save()
         self.draw()
 
     def vehicle_select(self, api_id):
@@ -1944,8 +1970,19 @@ class Launcher:
         if self.mode == 'home' and self.projection_tile() != previous_projection_tile:
             self.draw()
         if self.mode == 'phone_projection':
+            carplay = self.host.workers.get('carplay')
+            attempt = getattr(carplay, 'metrics', {}).get('phone_connection', {})
+            request = getattr(self, 'projection_phone_request', None)
+            baseline = getattr(self, 'projection_phone_session', None)
+            new_session = (baseline and baseline[0] is carplay
+                and getattr(carplay, 'metrics', {}).get('phone_session', 0) > baseline[1])
+            selected_session = (request and request[0] == self.projection_device_key
+                and (new_session or (attempt.get('request_id') == request[1]
+                                     and attempt.get('result') in ('connected', 'session_active')))
+                and (getattr(carplay, 'video_available', False)
+                     or getattr(carplay, 'metrics', {}).get('phone_connected') is True))
             if (self.projection_devices_open and self.projection_device_key is not None
-                    and self.projection_device_key in self.host.projection_phones.live):
+                    and (self.projection_device_key in self.host.projection_phones.live or selected_session)):
                 self.projection_devices_open = False
             connected = next((ident for ident, worker in self.host.workers.items()
                 if ident in PROJECTIONS and (getattr(worker, 'video_available', False)

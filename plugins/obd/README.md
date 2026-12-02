@@ -7,7 +7,14 @@ between °C and °F. Celsius is the default.
 The renderer supports engine RPM, coolant temperature (°F or °C), accelerator pedal position (%),
 intake air temperature (°F or °C), barometric pressure (native units), and VTEC ON/OFF.
 Missing, unsupported or stale readings show a dash; received zero remains zero.
-All six use HondaLink. Barometric pressure units still need vehicle verification.
+Barometric pressure units still need vehicle verification.
+
+HondaLink configures the native 54-message feed when the app authenticates.
+The gauges read that cache at up to 30 Hz, while the radio delivers its own
+sample cadence. Opening the dashboard does not reconfigure the native feed.
+The combined CR-Z build uses the Pioneer CarHome startup profile and its
+optional capability scan. Intake and VTEC are available only when their
+fields have valid readings.
 
 ## CR-Z Hybrid view
 
@@ -23,15 +30,7 @@ saved adapter or saves a single detected iCar. If several are detected,
 join the Pi hotspot and choose **Support → Vgate Bluetooth** with Debug
 mode enabled. Close other OBD apps before connecting.
 
-The gauge feed requests six displayed fields across CAN IDs 0x17C, 0x320,
-0x324, 0x454, 0x12F85050 and 0x12F85150, with signal-specific masks. While
-the dashboard is open, the launcher also requests its existing driving feed
-for vehicle speed and combines these with its VIN identity subscription and
-requests from other active consumers.
 
-Gauge mode targets a 100 ms interval (10 Hz). The requested interval does not
-establish the radio's achieved rate; received timestamps remain the evidence.
-Gauge snapshots are handed off at up to 30 Hz only on this page.
 The renderer targets 30 FPS. RPM eases toward received targets with a 25 ms response constant; other
 needles use 60 ms; displayed numbers remain the latest actual sample. There is
 no extrapolation. Missing/stale readings are cleared immediately.

@@ -20,6 +20,7 @@ class ParkedSettings(unittest.TestCase):
     def setUp(self):
         temp = self.enterContext(tempfile.TemporaryDirectory())
         self.prefs = Preferences(Path(temp) / 'settings.json')
+        self.prefs.data['vehicle_firmware_probe'] = False
         self.monitor = ProtocolDiagnostics(Path(temp) / 'captures')
         self.ui = Launcher(framebuffer=Display(), preferences=self.prefs, manifests={},
                            protocol_diagnostics=self.monitor)

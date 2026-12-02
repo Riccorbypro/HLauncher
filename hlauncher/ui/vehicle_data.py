@@ -1,6 +1,13 @@
 """Plain, read-only HondaLink signal list and live selected-signal inspector."""
 from .scroll_list import Row, draw as draw_rows
 from ..protocol.vehicle_can import IMID_AUDIO_SWITCH_ID
+from ..protocol.firmware_bcan import FRAMES
+from ..protocol.vehicle_signals import SUBSCRIPTIONS, MESSAGES
+
+# Show every requested normal ID, including native F-CAN / synthesized items.
+FRAME_INVENTORY = (*FRAMES, *((row['message_id'], None, MESSAGES[row['message_id']]['name'])
+                             for row in SUBSCRIPTIONS
+                             if row['message_id'] not in {mid for mid, _, _ in FRAMES}))
 
 
 def value_text(row):
@@ -14,13 +21,16 @@ def value_text(row):
 def draw(ui, p, snapshot):
     rows = snapshot['vehicle_signals']
     sub = snapshot.get('vehicle_subscription',{})
-    for index,title in enumerate(('All signals','Selected signal','Raw / status','GPS')):
-        x=24+index*170
-        p.button((x,164,x+162,200),title,lambda index=index:ui.vehicle_tab(index),
-                 selected=ui.vehicle_data_tab==index,size=17)
+    for index,title in enumerate(('All signals','Selected','Raw / status','GPS','Firmware')):
+        x=24+index*136
+        p.button((x,164,x+128,200),title,lambda index=index:ui.vehicle_tab(index),
+                 selected=ui.vehicle_data_tab==index,size=15)
     received=sum(row['received'] for row in rows)
     fresh=sum(row['received'] and not row['stale'] for row in rows)
     status=f"{received}/168 received · {fresh} fresh · {sub.get('status','Waiting for CAN-capable session')}"
+    if ui.vehicle_data_tab == 4:
+        normal = [r for r in snapshot.get('vehicle_can_records', ()) if r.get('data_type', 0) == 0]
+        status = f"{len(normal)}/97 frames received · one-second cycle · {sub.get('status', 'Waiting for session')}"
     p.text((24,206),p.fit(status,672,13),13)
     if ui.vehicle_data_tab==0:
         draw_rows(ui,p,[Row(f"{row['api_id']:03d}  {row['label']}",
@@ -55,6 +65,8 @@ def draw(ui, p, snapshot):
                'Record a short capture to save raw bytes and decoded signal values.',
                sub.get('last_error') or 'No CAN decoder error reported']
         for index,line in enumerate(lines):p.text((24,234+index*26),p.fit(line,672,15),15)
+    elif ui.vehicle_data_tab == 4:
+        firmware_frames(ui, p, snapshot)
     else:
         gps = snapshot.get('vehicle_gps', {})
         fix = gps.get('fix')
@@ -70,3 +82,48 @@ def draw(ui, p, snapshot):
     p.button((252,416,456,456),'Mark test step',ui.mark_protocol_step,size=17)
     p.button((468,416,696,456),'Hardware tests',ui.debug_tools,size=17)
     p.text((24,462),p.fit(f"Read-only · {snapshot['status']} · {snapshot['saved']} saved · {snapshot['dropped']} dropped",672,12),12)
+
+
+def firmware_frames(ui, p, snapshot):
+    """List the complete firmware inventory, including never-received frames."""
+    sub = snapshot.get('vehicle_subscription', {})
+    requested = set(sub.get('can_ids', ()))
+    records = {r['can_id']: r for r in snapshot.get('vehicle_can_records', ())
+               if r.get('data_type', 0) == 0}
+    enabled = ui.prefs.data.get('vehicle_firmware_probe', True)
+    active = sub.get('scope') == 'firmware'
+    p.button((24,228,332,264), 'All firmware IDs: ' + ('On' if enabled else 'Off'),
+             ui.toggle_vehicle_firmware_probe, selected=enabled, size=15)
+    state = 'All IDs active' if active else 'Native feed active'
+    if enabled != active:
+        state = 'Reconnect required · ' + ('all IDs enabled' if enabled else 'native only')
+    p.text((344,240), p.fit(state,352,13),13)
+    selected = getattr(ui, 'vehicle_frame_id', None)
+    if selected is None:
+        rows = []
+        for mid, slot, name in FRAME_INVENTORY:
+            record = records.get(mid)
+            value = ('Stale ' if record.get('stale') else '') + record['data'].upper() if record else (
+                'Waiting' if mid in requested else 'Not requested')
+            rows.append(Row(f'{mid:08X}  {name}',
+                            lambda mid=mid: ui.vehicle_frame_select(mid), value=value))
+        draw_rows(ui,p,rows,top=272,bottom=408,key='firmware-frames',height=40,step=44,size=16)
+        return
+    mid, slot, name = next(row for row in FRAME_INVENTORY if row[0] == selected)
+    record = records.get(mid)
+    p.text((24,278),p.fit(f'0x{mid:08X}  {name}',672,20),20,fill='#efedf6')
+    if record:
+        raw = ' '.join(record['data'][i:i+2].upper() for i in range(0,len(record['data']),2))
+        p.text((24,307),p.fit(raw or 'Empty record',672,23),23,fill='#efedf6')
+        status = 'Stale' if record.get('stale') else 'Live'
+        p.text((24,336),f"{status} · {record['age_seconds']:.1f}s ago · DLC {record['dlc']} · "
+               f"{record['samples']} RX / {record['changes']} changes",14)
+    else:
+        p.text((24,310),'Requested; no data received' if mid in requested else 'Not requested in this connection',19)
+    note = f'B-CAN slot {slot} · Firmware label; bit layout not decoded here' if slot is not None else 'Native HondaLink item · Decoded values are under All signals'
+    p.text((24,358),note,13)
+    p.button((24,374,220,408),'Back to all 97',ui.vehicle_frame_select,size=15)
+    index = next(i for i,row in enumerate(FRAME_INVENTORY) if row[0] == mid)
+    for left, delta, label in ((232,-1,'Previous'),(468,1,'Next')):
+        ident = FRAME_INVENTORY[(index+delta)%len(FRAME_INVENTORY)][0]
+        p.button((left,374,left+220,408),label,lambda ident=ident:ui.vehicle_frame_select(ident),size=15)
