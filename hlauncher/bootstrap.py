@@ -85,7 +85,7 @@ class BootstrapLauncher:
         from .catalog import PARKING_CAPABILITY
         plugin_parking = any(PARKING_CAPABILITY in worker.manifest.capabilities
                              for worker in getattr(host, 'workers', {}).copy().values())
-        driving = (parking or plugin_parking or self.ui.mode in ('home', 'phone_projection') or getattr(self.ui, 'parked_only_screen', False)
+        driving = (gauges or parking or plugin_parking or self.ui.mode in ('home', 'phone_projection') or getattr(self.ui, 'parked_only_screen', False)
                    or (android is not None and getattr(android.manifest, 'bundled', False))
                    or getattr(carplay, 'car_gps', False))
         gps = any(getattr(worker, 'car_gps', False) for worker in getattr(host, 'workers', {}).copy().values())

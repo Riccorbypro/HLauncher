@@ -1,4 +1,4 @@
-"""Read-only CR-Z IMA and CVT requests confirmed through Vgate iCar BLE."""
+"""Read-only CR-Z IMA, CVT and engine requests over Vgate iCar BLE."""
 from dataclasses import dataclass
 import re
 
@@ -6,6 +6,8 @@ import re
 SERVICE = 'e7810a71-73ae-499d-8c15-faa9aef0c3f2'
 UART = 'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f'
 SETUP = ('ATD','ATE0','ATL0','ATS0','ATH1','ATSP7','ATCP18','ATCAF1','ATCFC1','ATAT1','ATST96')
+IMA_POLL_SECONDS = 0.7
+MIN_POLL_GAP_SECONDS = 0.12
 CVT_POLL_SECONDS = 3
 FRAME = re.compile(r'([0-9A-F]{8})((?:[0-9A-F]{2}){1,8})')
 
@@ -33,7 +35,13 @@ class Read:
 
 BATTERY = Read(0x03, 0x2010, 36)
 CVT = Read(0x0E, 0x2301, 36)
-COMMANDS = frozenset((*SETUP, *BATTERY.setup, BATTERY.command, *CVT.setup, CVT.command))
+VTEC = Read(0x10, 0x2612, 54)
+OIL_SUPPORT_PID = 0x40
+OIL_TEMPERATURE_PID = 0x5C
+OIL_PID_SIZES = {OIL_SUPPORT_PID: 4, OIL_TEMPERATURE_PID: 1}
+MODE01_SETUP = ('ATSHDB33F1', 'ATCRA', 'ATFCSM0')
+COMMANDS = frozenset((*SETUP, *MODE01_SETUP, *(f'01{pid:02X}' for pid in OIL_PID_SIZES),
+                      *(command for read in (BATTERY, CVT, VTEC) for command in (*read.setup, read.command))))
 
 
 def packets(reply, responder):
@@ -89,8 +97,30 @@ def readings(spec, reply):
         if 50 <= voltage <= 250:
             result.update(voltage_v=round(voltage, 2), power_kw=round(current * voltage / 1000, 6))
         return result
-    temperature = raw[26] - 40
-    return {'cvt_c': temperature} if -40 <= temperature <= 170 else {}
+    if spec == CVT:
+        temperature = raw[26] - 40
+        return {'cvt_c': temperature} if -40 <= temperature <= 170 else {}
+    if spec == VTEC:
+        # OBDb's 2015 2612 fixture numbers bits MSB-first after the DID echo.
+        flags = raw[21]
+        return {'vtec_pressure_switch': bool(flags & 0x02), 'vtec_solenoid_command': bool(flags & 0x01)}
+    return {}
+
+
+def oil_pid_payloads(pid: int, reply: str) -> dict[str, bytes]:
+    """Decode exact-length, unambiguous Mode 01 replies by responding ECU."""
+    size = OIL_PID_SIZES[pid]
+    responders = {match[1] for line in reply.upper().replace('>', '').splitlines()
+                  if (match := FRAME.fullmatch(''.join(line.split()))) and match[1].startswith('18DAF1')}
+    echo = bytes((0x41, pid))
+    result = {}
+    for responder in responders:
+        replies = {packet[2:] for packet in packets(reply, responder) if packet.startswith(echo)}
+        if len(replies) == 1:
+            (payload,) = replies
+            if len(payload) == size:
+                result[responder] = payload
+    return result
 
 
 class Reader:
@@ -105,8 +135,18 @@ class Reader:
             if not lines or lines[-1] != 'OK' or any(line not in (command, 'OK') for line in lines):
                 raise RuntimeError(f'Vgate rejected {command}')
 
+    async def select(self, setup):
+        if setup != self.selected:
+            self.selected = None
+            await self.configure(setup)
+            self.selected = setup
+
     async def read(self, spec):
-        if spec != self.selected:
-            await self.configure(spec.setup)
-            self.selected = spec
+        await self.select(spec.setup)
         return readings(spec, await self.adapter.command(spec.command))
+
+    async def read_oil_pid(self, pid: int) -> dict[str, bytes]:
+        if pid not in OIL_PID_SIZES:
+            raise ValueError('Vgate oil PID not allowed')
+        await self.select(MODE01_SETUP)
+        return oil_pid_payloads(pid, await self.adapter.command(f'01{pid:02X}'))

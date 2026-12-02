@@ -3,7 +3,7 @@ import time
 from hlauncher_sdk import Client
 from hlauncher_sdk.theme import load_accent
 from gauges import Dashboard, encode
-from hlauncher_sdk.obd import snapshot
+from hlauncher_sdk.obd import composite_snapshot
 
 
 def main():
@@ -35,13 +35,13 @@ def main():
             now=time.monotonic()
             if active and now-last_render>=1/30:
                 if client.free:
-                    data=snapshot(vehicle=vehicle,allow_ble=False,include_vgate=True)
-                    if client.present(encode(dashboard.render(data['values'],pressed,connected=data['connected'],
-                        sources=data['sources'],ages=data['ages'],intervals=data['intervals'],hybrid=data['hybrid']))):frames+=1
+                    data=composite_snapshot(vehicle=vehicle,allow_ble=False)
+                    if client.present(encode(dashboard.render_snapshot(data,pressed))):frames+=1
                 last_render=now
             if now-heartbeat>=2:
+                gauges=data.legacy_gauges() if data else {}
                 client.send(type='health',metrics={'live_data_only':True,'frames':frames,'target_fps':30,
-                    'gauge_values':data['values'] if data else [],'gauge_sources':data['sources'] if data else []})
+                    'gauge_values':gauges.get('values',[]),'gauge_sources':gauges.get('sources',[])})
                 heartbeat=now
             time.sleep(.003 if active else .02)
     except (EOFError,BrokenPipeError,ConnectionResetError):

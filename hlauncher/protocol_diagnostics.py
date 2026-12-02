@@ -299,8 +299,9 @@ class ProtocolDiagnostics:
         """Small in-memory handoff; no recorder or persistent-file dependency."""
         now=time.monotonic() if now is None else now
         with self.lock:
-            rows=self.vehicle.signals.snapshot(now,{44,40,167,1002,12,1003})
-            names={44:'rpm',40:'coolant_c',167:'pedal_percent',1002:'intake_c',12:'baro_native',1003:'vtec'}
+            names={44:'rpm',40:'coolant_c',167:'pedal_percent',1002:'intake_c',12:'baro_native',
+                   1003:'vtec',152:'speed_kph'}
+            rows=self.vehicle.signals.snapshot(now,names.keys())
             readings={names[row['api_id']]:dict(value=row['value'],monotonic=row['at'],
                 interval_seconds=row['interval_seconds'],samples=row['samples'])
                 for row in rows if row['received']}

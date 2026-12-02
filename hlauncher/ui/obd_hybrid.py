@@ -12,7 +12,7 @@ def button(draw, active, panel, edge, text):
               font=font(18, 700), fill=text, anchor="mm")
 
 
-def render(draw, hybrid, gauges, *, unit, panel, edge, text, muted):
+def render(draw, readings, *, unit, panel, edge, text, muted):
     def tile(x, y, width, height, label, value, suffix, *, signed=False, digits=1):
         draw.rounded_rectangle((x, y, x + width, y + height), radius=9, fill=panel, outline=edge)
         cx = x + width / 2
@@ -27,14 +27,12 @@ def render(draw, hybrid, gauges, *, unit, panel, edge, text, muted):
         ("current_a", "Battery current", "A", True),
         ("voltage_v", "Pack voltage", "V", False),
     )):
-        tile(24 + 230 * index, 85, 212, 138, label, hybrid.get(key), suffix, signed=signed)
+        tile(24 + 230 * index, 85, 212, 138, label, readings.get(key), suffix, signed=signed)
 
-    engine = (gauges[1], gauges[3])
-    temps = (hybrid.get("cvt_c"), *(
-        (value - 32) * 5 / 9 if value is not None else None for value in engine
-    ))
-    labels = ("CVT fluid temp", "Engine coolant", "Intake air temp")
-    for index, (label, value) in enumerate(zip(labels, temps)):
+    for index, (key, label) in enumerate((
+        ("cvt_c", "CVT fluid temp"), ("coolant_c", "Engine coolant"), ("intake_c", "Intake air temp"),
+    )):
+        value = readings.get(key)
         if value is not None and unit == "F":
             value = value * 9 / 5 + 32
         tile(24 + 230 * index, 242, 212, 138, label, value, f"°{unit}", digits=0)

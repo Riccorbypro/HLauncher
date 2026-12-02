@@ -48,6 +48,61 @@ def supported_pids(base, data):
     return {base+i for i in range(1,33) if bits & (1 << (32-i))}
 
 
+class VgateEngineReadings:
+    """Try at most one optional engine query in the primary polling gap."""
+
+    MIN_BUDGET_SECONDS = 0.3
+    POLL_SECONDS = {'vtec': 2, 'oil': 3}
+    MAX_MISSES = 3
+    FIELDS = ('oil_temp_c', 'vtec_pressure_switch', 'vtec_solenoid_command')
+
+    def __init__(self, reader: vgate.Reader):
+        self.reader = reader
+        self.next_at = dict.fromkeys(self.POLL_SECONDS, 0)
+        self.misses = dict.fromkeys(self.POLL_SECONDS, 0)
+        self.oil_responders: set[str] | None = None
+
+    async def poll(self, now: float, budget: float) -> dict[str, int | float | bool]:
+        if budget < self.MIN_BUDGET_SECONDS:
+            return {}
+        field = min(self.next_at, key=self.next_at.get, default=None)
+        if field is None or now < self.next_at[field]:
+            return {}
+        self.next_at[field] = now + self.POLL_SECONDS[field]
+        try:
+            samples = await asyncio.wait_for(self._read(field), budget)
+        except (asyncio.TimeoutError, RuntimeError) as exc:
+            self.reader.selected = None
+            log.debug('Vgate %s check failed: %s', field, exc)
+            samples = None
+        if samples is not None:
+            self.misses[field] = 0
+            return samples
+        self.misses[field] += 1
+        if self.misses[field] >= self.MAX_MISSES:
+            del self.next_at[field]
+        return {}
+
+    async def _read(self, field):
+        if field == 'vtec':
+            return await self.reader.read(vgate.VTEC) or None
+        if self.oil_responders is None:
+            bitmaps = await self.reader.read_oil_pid(vgate.OIL_SUPPORT_PID)
+            if not bitmaps:
+                return None
+            self.oil_responders = {ecu for ecu, bitmap in bitmaps.items()
+                                   if vgate.OIL_TEMPERATURE_PID in supported_pids(vgate.OIL_SUPPORT_PID, bitmap)}
+            if not self.oil_responders:
+                del self.next_at[field]
+            return {}
+        replies = await self.reader.read_oil_pid(vgate.OIL_TEMPERATURE_PID)
+        temperatures = {payload[0] - 40 for ecu, payload in replies.items() if ecu in self.oil_responders}
+        if len(temperatures) == 1:
+            (temperature,) = temperatures
+            return {'oil_temp_c': temperature}
+        return None
+
+
 def radio_ready(now=None, path=None):
     now = time.monotonic() if now is None else now
     state = read_json(path or FOLDER/'radio.json')
@@ -227,9 +282,12 @@ class Service:
     async def vgate_poll(self, adapter):
         reader = vgate.Reader(adapter)
         await reader.configure(vgate.SETUP)
+        engine = VgateEngineReadings(reader)
         readings = read_json(VGATE_READINGS).get('readings', {})
         if not isinstance(readings, dict):
             readings = {}
+        for key in engine.FIELDS:
+            readings.pop(key, None)
         next_cvt = failures = 0
         while self.client.is_connected:
             started = time.monotonic()
@@ -246,7 +304,15 @@ class Service:
             self.publish(state='connected', message='Vgate live readings')
             if failures >= 4:
                 raise RuntimeError('No usable IMA battery replies')
-            await asyncio.sleep(max(.12, .7-(time.monotonic()-started)))
+            now = time.monotonic()
+            next_ima = started + vgate.IMA_POLL_SECONDS
+            deadline = min(next_cvt, next_ima - vgate.MIN_POLL_GAP_SECONDS)
+            result = await engine.poll(now, deadline - now)
+            if result:
+                sampled = time.monotonic()
+                readings.update({key: dict(value=value, monotonic=sampled) for key, value in result.items()})
+                atomic_json(VGATE_READINGS, dict(readings=readings))
+            await asyncio.sleep(max(vgate.MIN_POLL_GAP_SECONDS, next_ima - time.monotonic()))
 
     async def run(self):
         self.publish()

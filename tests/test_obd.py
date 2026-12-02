@@ -19,7 +19,10 @@ class Protocol(unittest.TestCase):
         b.ui=SimpleNamespace(mode='home',protocol_page=1,host=SimpleNamespace(active=None))
         self.assertEqual(b.vehicle_scope(),'driving_identity')
         b.ui.mode='plugin';b.ui.host.active='obd'
-        self.assertEqual(b.vehicle_scope(),'gauges_identity')
+        scope = b.vehicle_scope()
+        self.assertEqual(scope,'gauges_driving_identity')
+        from hlauncher.protocol.vehicle_can import subscription_rows
+        self.assertIn(0x158, {row['message_id'] for row in subscription_rows(scope)})
         b.ui.mode='protocol_tests';b.ui.protocol_page=0
         self.assertEqual(b.vehicle_scope(),'identity')
         b.ui.protocol_page=1
@@ -97,7 +100,8 @@ class Protocol(unittest.TestCase):
             monitor.observe(dict(state='connected',uuid='00000000-deca-fade-deca-deafdecacafe'))
             monitor.observe(dict(state='honda_can_data',session=257,data_type=0,
                 records=decode_records(can_data([(0x320,bytes.fromhex('0040004600000000')),(0x17c,bytes.fromhex('ff00032000000000')),
-                    (0x324,bytes.fromhex('3c46000000000000')),(0x454,bytes.fromhex('00f9000000000000'))]),api_ids=(44,40,167,1002,12,1003))))
+                    (0x324,bytes.fromhex('3c46000000000000')),(0x454,bytes.fromhex('00f9000000000000')),
+                    (0x158,bytes.fromhex('0000000000000000'))]),api_ids=(44,40,167,1002,12,1003,152))))
             packet=monitor.gauge_snapshot()
             self.assertTrue(packet['connected'])
             self.assertEqual(packet['readings']['coolant_c']['value'],20)
@@ -106,6 +110,7 @@ class Protocol(unittest.TestCase):
             self.assertEqual(packet['readings']['intake_c']['value'],30)
             self.assertAlmostEqual(packet['readings']['baro_native']['value'],759.965)
             self.assertIs(packet['readings']['vtec']['value'],True)
+            self.assertEqual(packet['readings']['speed_kph']['value'],0)
             self.assertFalse(monitor.recording)
             self.assertIsNone(monitor.thread)
             monitor.observe(dict(state='iap_data_session_closed',session=257))
