@@ -8,7 +8,9 @@ from unittest.mock import Mock, patch
 
 from hlauncher.protocol import session
 from hlauncher.protocol.carhome_scan import BootScan
-from hlauncher.protocol.vehicle_can import CARHOME, GENERAL, HONDALINK, ILLUMINATION_ID, VehicleSubscription
+from hlauncher.protocol.vehicle_can import (
+    CARHOME, CARHOME_CAN_PROBE_SOURCES, GENERAL, HONDALINK, ILLUMINATION_ID, VehicleSubscription,
+)
 from hlauncher.protocol_diagnostics import ProtocolDiagnostics
 from hlauncher.setup_state import SetupState
 from hlauncher.vehicle_protocol import VehicleTraffic
@@ -146,6 +148,48 @@ class CarHomeCAN(unittest.TestCase):
                     self.assertEqual(events[0]['carhome_profile'], 'auto_scan')
                     _, stop = self.request(feed, CARHOME, 'off', at=1)
                     self.assertEqual(stop, [b'\2\0\0\n\1\0'])
+
+    def test_all_startup_includes_ordinary_can_and_intake_without_touching_scan(self):
+        feed = VehicleSubscription()
+        feed.keys[1] = None
+        with patch.dict('os.environ', HLAUNCHER_CARHOME_ALL_STARTUP='1', HLAUNCHER_CARHOME_CAN_SCAN='1'):
+            with patch.object(feed, 'select_carhome_scan') as scan:
+                events, payloads = self.request(feed, CARHOME, 'firmware')
+                self.assertEqual(len(payloads), 1)
+                payload, = payloads
+                self.assertEqual(payload[5:8], bytes((1, 0, 49)))
+                masks = {}
+                offset = 8
+                while offset < len(payload):
+                    mid = int.from_bytes(payload[offset:offset+4], 'big')
+                    bus, size = payload[offset+4:offset+6]
+                    self.assertIn(bus, (0, 1))
+                    masks[mid] = int.from_bytes(payload[offset+6:offset+6+size], 'big')
+                    offset += 6 + size
+                self.assertEqual(set(masks), set(CARHOME_CAN_PROBE_SOURCES))
+                self.assertEqual(masks[0x324] & (0xff << 48), 0xff << 48)
+                self.assertIn(1002, events[0]['api_ids'])
+                self.assertEqual(events[0]['carhome_profile'], 'all_startup')
+                feed.observe(1, 0xc1, b'\2\0\xc0', [])
+                self.assertEqual(self.request(feed, CARHOME, 'driving', at=1), ([], []))
+                scan.assert_not_called()
+
+    def test_rejected_all_request_reuses_the_previous_profile(self):
+        feed = VehicleSubscription()
+        feed.keys[1] = None
+        feed.carhome_scan = Mock()
+        with patch.dict('os.environ', HLAUNCHER_CARHOME_ALL_STARTUP='1', HLAUNCHER_CARHOME_CAN_SCAN='1'):
+            with patch.object(feed, 'select_carhome_scan', return_value=((), (0x294,))) as scan:
+                self.request(feed, CARHOME)
+                feed.observe(1, 0xc1, b'\2\1\xca', [])
+                events, _ = self.request(feed, CARHOME, at=1)
+                self.assertEqual(events[0]['carhome_profile'], 'auto_scan')
+                self.assertEqual(set(events[0]['can_ids']), {0x158, 0x12F85050, 0x324, ILLUMINATION_ID, 0x294})
+                scan.assert_called_once()
+                feed.observe(1, 0xc1, b'\2\1\xca', [])
+                events, _ = self.request(feed, CARHOME, at=2)
+                self.assertEqual(events[0]['carhome_profile'], 'core')
+                self.assertEqual(set(events[0]['can_ids']), {0x158, 0x12F85050})
 
     def test_vehicle_menu_uses_accepted_carhome_readings_from_startup_subscription(self):
         feed = VehicleSubscription()
