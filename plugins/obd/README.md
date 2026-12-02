@@ -1,21 +1,32 @@
 # OBD Gauges
 
-The Home tile shows **Coming soon**. The gauge renderer and BLE adapter code
-remain in the repository for development.
+Open **OBD Gauges** from the Home screen. In **Settings → Plugins → OBD Gauges**,
+tap **Choose Temperature Unit** to switch coolant and intake air temperatures
+between °C and °F. Celsius is the default.
 
-The renderer supports engine RPM, coolant temperature (°F), accelerator pedal position (%),
-intake air temperature (°F), barometric pressure (native units), and VTEC ON/OFF.
+The renderer supports engine RPM, coolant temperature (°F or °C), accelerator pedal position (%),
+intake air temperature (°F or °C), barometric pressure (native units), and VTEC ON/OFF.
 Missing, unsupported or stale readings show a dash; received zero remains zero.
-All six use HondaLink. BLE code is retained for adapter tools but is inactive
-on this page. Barometric pressure units still need vehicle verification.
+All six use HondaLink. Barometric pressure units still need vehicle verification.
 
-The head-unit subscription follows the visible consumer:
-- Gauges: only the six displayed fields, across CAN IDs 0x17C, 0x320, 0x324,
-  0x454, 0x12F85050 and 0x12F85150, with signal-specific masks.
-  No VIN, location, DTC or freeze-frame presets are requested in gauge mode.
-- Vehicle-data diagnostics: original full 168-entry subscription, at one second.
-- Other pages: no telemetry subscription; leaving a consumer sends an empty
-  receive-settings list to clear the previous subscription.
+## CR-Z Hybrid view
+
+Open **Hybrid** to see IMA current, pack voltage, calculated IMA power and
+CVT fluid temperature alongside CarHome coolant and intake temperatures.
+IMA power uses current and voltage from the same reply. Positive power is
+assist and negative power is regen. A Vgate value stays visible for five
+seconds after its last valid sample, then shows a dash.
+
+Set `HLAUNCHER_VGATE_AUTOCONNECT=1` in `/etc/hlauncher.env` to enable the
+read-only Vgate iCar BLE reader. Once CarHome is active, HLauncher uses the
+saved adapter or saves a single detected iCar. If several are detected,
+join the Pi hotspot and choose **Support → Vgate Bluetooth** with Debug
+mode enabled. Close other OBD apps before connecting.
+
+The gauge feed requests six displayed fields across CAN IDs 0x17C, 0x320,
+0x324, 0x454, 0x12F85050 and 0x12F85150, with signal-specific masks. The
+launcher combines this feed with its VIN identity subscription and requests
+from any other active consumers. Leaving the dashboard drops the gauge feed.
 
 Gauge mode targets a 100 ms interval (10 Hz). The requested interval does not
 establish the radio's achieved rate; received timestamps remain the evidence.
@@ -24,7 +35,7 @@ The renderer targets 30 FPS. RPM eases toward received targets with a 25 ms resp
 needles use 60 ms; displayed numbers remain the latest actual sample. There is
 no extrapolation. Missing/stale readings are cleared immediately.
 
-Coolant and intake temperature are converted from °C to °F. RPM needs no
+Coolant and intake temperature arrive in °C. RPM needs no
 further conversion. Accelerator pedal position uses native API 167, scaled to percent; this is
 pedal position, not throttle-plate angle. Barometric pressure uses the native
 SDK scaling with unconfirmed units.

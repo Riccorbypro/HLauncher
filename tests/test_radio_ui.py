@@ -307,14 +307,24 @@ class RadioUI(unittest.TestCase):
         ui.protocols.observe(dict(state='iap_data_session_closed',session=257))
         self.assertFalse(ui.protocols.snapshot()['vehicle_signals'][43]['received'])
 
-    def test_obd_tile_shows_placeholder_without_starting_worker(self):
-        ui=self.ui
-        self.assertIn('obd', [entry for page in ui.home_pages() for entry in page])
-        with patch.object(ui.host,'activate') as activate:
-            ui.open_plugin('obd')
-            activate.assert_not_called()
-        self.assertEqual(ui.mode,'obd_coming_soon')
-        self.assertEqual([action for _,action in ui.actions],[ui.home])
+    def test_obd_home_tile_starts_the_dashboard_worker(self):
+        from hlauncher.ui.home import launcher_layout
+
+        ui = self.ui
+        tile = next(entry for page in launcher_layout(ui) for entry in page if entry and entry.id == 'obd')
+        with patch.object(ui.host, 'activate') as activate:
+            tile.action()
+        activate.assert_called_once_with('obd')
+        self.assertEqual(ui.mode, 'plugin')
+
+    def test_obd_settings_switch_persists_both_temperature_choices(self):
+        ui = self.ui
+        ui.plugin_detail('obd')
+        self.assertEqual(Preferences(ui.prefs.path).obd_temperature_unit, 'C')
+        for unit in ('F', 'C'):
+            with self.subTest(unit=unit):
+                next(action for _, action in ui.actions if action == ui.toggle_obd_temperature_unit)()
+                self.assertEqual(Preferences(ui.prefs.path).obd_temperature_unit, unit)
 
     def test_network_sampling_prefers_lan_and_handles_missing_wifi(self):
         def run(args,**kwargs):
@@ -369,10 +379,6 @@ class RadioUI(unittest.TestCase):
         self.assertEqual(ui.mode,'colors')
         ui.actions[0][1]()
         self.assertEqual(ui.mode,'appearance_settings')
-        ui.plugin_detail('obd')
-        self.assertIsNone(ui.actions[-1][1])
-        self.assertEqual(ui.mode,'plugin_detail')
-        self.assertEqual(ui.settings_plugin_id,'obd')
         ui.appearance_settings()
         self.assertTrue(any(action==ui.toggle_clock for _,action in ui.actions))
         ui.actions[1][1]()

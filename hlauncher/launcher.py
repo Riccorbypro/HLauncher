@@ -91,6 +91,10 @@ class Launcher:
         from .protocol_diagnostics import ProtocolDiagnostics
         self.protocols = protocol_diagnostics or ProtocolDiagnostics(
             self.prefs.path.parent/'protocol-captures', vehicle_path=self.prefs.path.parent/'vehicle-last-known.json')
+        from .obd import ObdManager, vgate_enabled
+        self.vgate_obd = ObdManager(event, hybrid=True) if vgate_enabled() else None
+        if self.vgate_obd:
+            self.vgate_obd.start()
         self.host.parking_state = self.protocols.plugin_parking_state
         self.host.parking_required = self.park_plugin
         self.host.refresh_vehicle = self.refresh_vehicle
@@ -1406,12 +1410,6 @@ class Launcher:
             else:
                 self.projection_page()
             return
-        if plugin_id == 'obd':
-            self.host.deactivate()
-            self.mode = 'obd_coming_soon'
-            self.press = self.pressed_box = None
-            self.draw()
-            return
         if (self.manifests[plugin_id].requires_parked
                 and not self.protocols.plugin_parking_state()['safely_parked']):
             self.park_plugin(plugin_id)
@@ -1460,6 +1458,16 @@ class Launcher:
             self.event(state='settings_save_failed', error=str(exc))
         self.draw()
 
+    def toggle_obd_temperature_unit(self):
+        unit = 'F' if self.prefs.obd_temperature_unit == 'C' else 'C'
+        try:
+            self.prefs.set_obd_temperature_unit(unit)
+            self.banner = ''
+        except OSError as exc:
+            self.banner = 'Could not save temperature units'
+            self.event(state='settings_save_failed', error=str(exc))
+        self.draw()
+
     def cycle_default(self):
         choices = [None] + [m.id for m in self.home_manifests() if m.id != 'obd']
         old = self.prefs.data["default_plugin"]
@@ -1489,7 +1497,7 @@ class Launcher:
     def parked_only_screen(self):
         if self.mode == 'home':
             return self.home_editor.editing
-        return self.mode not in ('plugin', 'phone_projection', 'obd_coming_soon', 'shutdown_pending', 'parking_status')
+        return self.mode not in ('plugin', 'phone_projection', 'shutdown_pending', 'parking_status')
 
     def sync_parked_screen(self):
         # Pending plugins reopen on tick, after the host has finished stopping
@@ -1863,6 +1871,10 @@ class Launcher:
                 self.plugin_checked = time.monotonic()
                 self.refresh_plugins()
         now = time.monotonic()
+        if getattr(self, 'vgate_obd', None):
+            sample = getattr(self.protocols, 'last_carhome_data_at', None)
+            ready = sample is not None and 0 <= now - sample < 5
+            self.vgate_obd.tick({'connected': ready, 'authenticated': ready})
         if self.mode == 'parked_plugin' and self.protocols.plugin_parking_state()['safely_parked']:
             self.open_plugin(self.locked_plugin)
         if self.sync_parked_screen() or self.parked_overlay_due():
@@ -2086,6 +2098,8 @@ class Launcher:
         self.tone_test.stop()
         self.diagnostics.stop()
         self.host.close()
+        if getattr(self, 'vgate_obd', None):
+            self.vgate_obd.close()
         self.protocols.close()
         if hasattr(self.audio.playback,'close'):self.audio.playback.close()
         self.fb.close()

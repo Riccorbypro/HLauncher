@@ -4,7 +4,7 @@ import time
 from PIL import Image, ImageDraw
 from sdk.hlauncher_sdk.fonts import font
 from sdk.hlauncher_sdk.theme import load_accent, PALETTE
-from . import home_art as art
+from . import home_art as art, obd_hybrid
 from .chrome import render as chrome, BACK_BOUNDS, scale_bounds
 from .home import caption
 
@@ -32,6 +32,7 @@ class Dashboard:
 
         prefs = Preferences()
         self.show_clock = prefs.data['show_clock']
+        self.temperature_unit = prefs.obd_temperature_unit
         selected = Themes(prefs.path.parent).get(prefs.data['layout_theme'])
         colors = resolved_colors(selected, 'menu', prefs.data['tile_color']) if selected.colors else {}
         self.colors = colors
@@ -41,6 +42,8 @@ class Dashboard:
         self.muted = colors.get('muted', '#86828f')
         self.accent=load_accent()
         self.theme=next((name for name,value in PALETTE.items() if value==self.accent),self.accent)
+        self.hybrid = False
+        self.hybrid_box = scale_bounds(obd_hybrid.VIEW_BOUNDS, (width, height))
         self.home_box=scale_bounds(BACK_BOUNDS,(width,height))
         self.fullscreen_box=scale_bounds(FULLSCREEN_BOUNDS,(width,height))
         self.fullscreen=False;self.controls_visible=False;self.touch_target=None
@@ -81,18 +84,23 @@ class Dashboard:
         now=time.monotonic() if now is None else now
         if action=='cancel':self.touch_target=None;return None
         if action=='down':
-            if self.fullscreen:
+            if (not self.fullscreen or self.controls_visible) and inside(point,self.hybrid_box):
+                self.touch_target='hybrid'
+            elif self.fullscreen:
                 self.touch_target='minimize' if self.controls_visible and inside(point,self.fullscreen_box) else 'reveal'
             else:
                 self.touch_target='expand' if inside(point,self.fullscreen_box) else 'home' if inside(point,self.home_box) else None
         elif action=='move':
-            box=self.home_box if self.touch_target=='home' else self.fullscreen_box
-            if self.touch_target in ('home','expand','minimize') and not inside(point,box):self.touch_target=None
+            box = {'home': self.home_box, 'hybrid': self.hybrid_box}.get(self.touch_target, self.fullscreen_box)
+            if self.touch_target in ('home','hybrid','expand','minimize') and not inside(point,box):self.touch_target=None
         elif action in ('up','unused'):
             target,self.touch_target=self.touch_target,None
-            box=self.home_box if target=='home' else self.fullscreen_box
-            if target in ('home','expand','minimize') and not inside(point,box):return None
-            if target=='expand':self.fullscreen=True;self.controls_visible=False
+            box = {'home': self.home_box, 'hybrid': self.hybrid_box}.get(target, self.fullscreen_box)
+            if target in ('home','hybrid','expand','minimize') and not inside(point,box):return None
+            if target=='hybrid':
+                self.hybrid = not self.hybrid
+                if self.fullscreen:self.controls_visible=False
+            elif target=='expand':self.fullscreen=True;self.controls_visible=False
             elif target=='minimize':self.fullscreen=False;self.controls_visible=False
             elif target=='reveal':self.controls_visible=not self.controls_visible
             return target
@@ -113,9 +121,12 @@ class Dashboard:
             for cx,cy,sx,sy in ((left,top,1,1),(right,top,-1,1),(left,bottom,1,-1),(right,bottom,-1,-1)):
                 d.line([(cx+sx*6,cy),(cx,cy),(cx,cy+sy*6)],fill=self.text,width=2)
 
-    def render(self,values,pressed=False,connected=True, *, sources=None,ages=None,intervals=None,now=None):
+    def render(self,values,pressed=False,connected=True, *, sources=None,ages=None,intervals=None,now=None,hybrid=None):
         now=time.monotonic() if now is None else now
-        image=self.bases[self.fullscreen].copy()
+        if self.hybrid:
+            image = Image.new('RGB', (720, 480), getattr(self, 'colors', {}).get('background', '#09090d'))
+        else:
+            image=self.bases[self.fullscreen].copy()
         if not self.fullscreen:
             from ..wifi_status import indicator
             wifi = indicator()
@@ -126,6 +137,15 @@ class Dashboard:
             image.paste(self.header,(0,0))
         d=ImageDraw.Draw(image)
         values=(list(values)+[None]*6)[:6]
+        panel, edge = getattr(self, 'panel', '#17151d'), getattr(self, 'edge', '#77717e')
+        text, muted = getattr(self, 'text', '#f4f4f7'), getattr(self, 'muted', '#a9a2b4')
+        if not self.fullscreen or self.controls_visible:
+            obd_hybrid.button(d, self.hybrid, panel, edge, text)
+        if self.hybrid:
+            obd_hybrid.render(d, hybrid or {}, values, unit=getattr(self, 'temperature_unit', 'C'),
+                              panel=panel, edge=edge, text=text, muted=muted)
+            if not self.fullscreen or self.controls_visible:self.draw_fullscreen_button(d)
+            return image if (self.w,self.h)==(720,480) else image.resize((self.w,self.h),Image.Resampling.LANCZOS)
         dt=max(0,min(.25,now-self.needle_at)) if self.needle_at is not None else .25
         self.needle_at=now
         centers=self.fullscreen_centers if self.fullscreen else self.centers
@@ -138,6 +158,8 @@ class Dashboard:
                 d.text((cx,cy+18),'ON' if available and bool(value) else 'OFF' if available else '—',
                     font=font(32,700),fill=self.text if available else self.muted,anchor='mm')
                 continue
+            # Keep the existing Fahrenheit needle ranges in either display unit.
+            display_celsius = unit == '°F' and self.temperature_unit == 'C'
             if available:
                 old=self.needle_values[index]
                 # RPM follows a rev quickly; slower sensors retain more damping.
@@ -145,9 +167,10 @@ class Dashboard:
                 self.needle_values[index]=value if old is None else old+(value-old)*alpha
                 fraction=max(0,min(1,(self.needle_values[index]-lo)/(hi-lo)));angle=135+270*fraction
                 d.line((*point(cx,cy,r-5,angle),*point(cx,cy,r+5,angle)),fill='#f2edf9',width=5)
-                display=f'{value:+.1f}' if unit=='%' and lo<0 else f'{value:.1f}' if unit=='native' else f'{value:.0f}'
+                display_value = (value - 32) * 5 / 9 if display_celsius else value
+                display=f'{display_value:+.1f}' if unit=='%' and lo<0 else f'{display_value:.1f}' if unit=='native' else f'{display_value:.0f}'
             else:display='—';self.needle_values[index]=None
             d.text((cx,cy-9),display,font=font(40 if self.fullscreen else 36,700),fill=self.text if available else self.muted,anchor='mm')
-            d.text((cx,cy+24),unit,font=font(18),fill=self.muted,anchor='mm')
+            d.text((cx,cy+24),'°C' if display_celsius else unit,font=font(18),fill=self.muted,anchor='mm')
         if not self.fullscreen or self.controls_visible:self.draw_fullscreen_button(d)
         return image if (self.w,self.h)==(720,480) else image.resize((self.w,self.h),Image.Resampling.LANCZOS)

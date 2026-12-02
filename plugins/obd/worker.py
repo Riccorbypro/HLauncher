@@ -35,9 +35,9 @@ def main():
             now=time.monotonic()
             if active and now-last_render>=1/30:
                 if client.free:
-                    data=snapshot(vehicle=vehicle,allow_ble=False)
+                    data=snapshot(vehicle=vehicle,allow_ble=False,include_vgate=True)
                     if client.present(encode(dashboard.render(data['values'],pressed,connected=data['connected'],
-                        sources=data['sources'],ages=data['ages'],intervals=data['intervals']))):frames+=1
+                        sources=data['sources'],ages=data['ages'],intervals=data['intervals'],hybrid=data['hybrid']))):frames+=1
                 last_render=now
             if now-heartbeat>=2:
                 client.send(type='health',metrics={'live_data_only':True,'frames':frames,'target_fps':30,
