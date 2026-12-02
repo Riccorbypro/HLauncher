@@ -5,7 +5,16 @@ from pathlib import Path
 import subprocess
 import sys
 import time
-from .config import ROOT, STATE_DIR, LOG_DIR, RADIO_ADDRESS
+from .config import ROOT, STATE_DIR, LOG_DIR, RADIO_ADDRESS, RUNTIME_DIR
+
+
+VGATE_STATUS = RUNTIME_DIR / 'obd-vgate-status.json'
+VGATE_RADIO = RUNTIME_DIR / 'obd-vgate-radio.json'
+VGATE_READINGS = RUNTIME_DIR / 'obd-vgate.json'
+
+
+def vgate_enabled():
+    return os.environ.get('HLAUNCHER_VGATE_AUTOCONNECT') == '1'
 
 
 def read_json(path, default=None):
@@ -25,9 +34,11 @@ def atomic_json(path, value):
 
 
 class ObdManager:
-    def __init__(self, event):
+    def __init__(self, event, *, hybrid=False):
         self.event = event
         self.folder = STATE_DIR / 'obd'
+        self.radio_path = VGATE_RADIO if hybrid else self.folder/'radio.json'
+        self.status_path = VGATE_STATUS if hybrid else self.folder/'status.json'
         self.proc = self.log = None
         self.enabled = False
         self.last_heartbeat = self.last_read = self.retry_at = 0
@@ -52,7 +63,7 @@ class ObdManager:
         if now-self.last_heartbeat >= 1 or ready != getattr(self,'last_ready',None):
             self.last_heartbeat, self.last_ready = now, ready
             try:
-                atomic_json(self.folder/'radio.json', dict(ready=ready, monotonic=now, radio_address=RADIO_ADDRESS))
+                atomic_json(self.radio_path, dict(ready=ready, monotonic=now, radio_address=RADIO_ADDRESS))
             except OSError as exc:
                 self.event(state='obd_priority_write_failed', error=str(exc))
         if (self.proc is None or self.proc.poll() is not None) and now >= self.retry_at:
@@ -68,7 +79,7 @@ class ObdManager:
                 self.event(state='obd_worker_start_failed', error=str(exc))
         if now-self.last_read >= .5:
             self.last_read = now
-            state = read_json(self.folder/'status.json')
+            state = read_json(self.status_path)
             if not state or now-state.get('monotonic',0) > 5:
                 state = dict(state='disconnected', message='OBD service unavailable', devices=[])
             visible = lambda item: {key:value for key,value in item.items() if key not in ('monotonic','readings')}
@@ -79,7 +90,7 @@ class ObdManager:
         # No Bluetooth teardown in the UI thread. Expiring the heartbeat also
         # makes a surviving child release only its own BLE device.
         try:
-            if self.enabled:atomic_json(self.folder/'radio.json',dict(ready=False,monotonic=0))
+            if self.enabled:atomic_json(self.radio_path,dict(ready=False,monotonic=0))
         except OSError:
             pass
         if self.proc and self.proc.poll() is None:self.proc.terminate()

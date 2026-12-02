@@ -40,6 +40,7 @@ class ProtocolDiagnostics:
         self.last_reported_speed = None
         self.last_reported_speed_at = None
         self.last_reported_speed_session = None
+        self.last_carhome_data_at = None
         # The parking gate starts permissive and retains each last known input.
         # A telemetry gap or reconnect must not erase observed motion/brake release.
         self.parking_speed = None
@@ -68,6 +69,8 @@ class ProtocolDiagnostics:
                 self.sessions.pop(str(item.get('session')),None)
                 self.vehicle.clear(item.get('session'))
             if state == 'honda_can_data' and self.connected and event.get('data_type', 0) == 0:
+                if event.get('protocol') == 'jp.pioneer.mbg.cargateway.carhome' and event.get('records'):
+                    self.last_carhome_data_at = event['monotonic']
                 speeds = [record.get('signals', {}).get('152', -1) for record in event['records']]
                 valid_speeds = [speed for speed in speeds if 0 <= speed <= 400]
                 if valid_speeds:
@@ -89,15 +92,18 @@ class ProtocolDiagnostics:
                 self.last_vehicle.select_device(item.get('device'))
             if state in ('closed','released') and str(item.get('uuid','')).endswith('cafe'):
                 self.connected=False;self.sessions.clear();self.vehicle.clear()
+                self.last_carhome_data_at = None
                 self.live_vin = None
                 self.last_reported_speed = None
                 self.last_reported_speed_at = self.last_reported_speed_session = None
                 self.last_vehicle.flush_requested = True
             if state=='iap_remote_reset':
                 self.advertised.clear();self.sessions.clear();self.vehicle.clear()
+                self.last_carhome_data_at = None
                 self.last_reported_speed_at = None
             if state=='honda_app_disconnect_received':
                 self.vehicle.clear()
+                self.last_carhome_data_at = None
                 self.last_reported_speed_at = None
             if state == 'honda_can_authorization':
                 if event.get('authorized'):

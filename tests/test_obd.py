@@ -206,6 +206,27 @@ class Lifecycle(unittest.IsolatedAsyncioTestCase):
 
 
 class DashboardUI(unittest.TestCase):
+    def test_persisted_temperature_units_apply_to_both_dials_in_normal_and_fullscreen(self):
+        from hlauncher.ui.obd_dashboard import Dashboard
+
+        with tempfile.TemporaryDirectory() as tmp, patch('hlauncher.config.STATE_DIR', Path(tmp)):
+            for saved, coolant, intake, unit in (({}, '90', '20', '°C'),
+                    ({'obd_temperature_unit': 'F'}, '194', '68', '°F')):
+                (Path(tmp) / 'settings.json').write_text(json.dumps(saved))
+                dashboard = Dashboard(720, 480)
+                for fullscreen in (False, True):
+                    with self.subTest(unit=unit, fullscreen=fullscreen):
+                        dashboard.fullscreen = fullscreen
+                        with patch('PIL.ImageDraw.ImageDraw.text', autospec=True) as draw_text:
+                            dashboard.render([2400, 194, 25, 68, 760, True], now=1)
+                        text = {call.args[1]: call.args[2] for call in draw_text.call_args_list}
+                        for index, expected in ((1, coolant), (3, intake)):
+                            x, y, _ = (dashboard.fullscreen_centers if fullscreen else dashboard.centers)[index]
+                            self.assertEqual(text[x, y - 9], expected)
+                            self.assertEqual(text[x, y + 24], unit)
+                        self.assertEqual(dashboard.needle_values[1], 194)
+                        self.assertEqual(dashboard.needle_values[3], 68)
+
     def test_needle_eases_quickly_while_numbers_remain_received_values(self):
         from hlauncher.ui.obd_dashboard import Dashboard
         d=Dashboard(720,480)

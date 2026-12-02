@@ -7,7 +7,8 @@ import re
 import signal
 import time
 from .config import STATE_DIR, LOG_DIR
-from .obd import atomic_json, read_json
+from . import vgate
+from .obd import VGATE_RADIO, VGATE_READINGS, VGATE_STATUS, atomic_json, read_json, vgate_enabled
 
 log = logging.getLogger('obd')
 FOLDER = STATE_DIR/'obd'
@@ -47,15 +48,16 @@ def supported_pids(base, data):
     return {base+i for i in range(1,33) if bits & (1 << (32-i))}
 
 
-def radio_ready(now=None):
+def radio_ready(now=None, path=None):
     now = time.monotonic() if now is None else now
-    state = read_json(FOLDER/'radio.json')
+    state = read_json(path or FOLDER/'radio.json')
     age = now-state.get('monotonic',0)
     return bool(state.get('ready') and 0 <= age < 3)
 
 
-def select_uart(services):
-    for service, tx_uuid, rx_uuid in UARTS:
+def select_uart(services, *, hybrid=False):
+    layouts = ((vgate.SERVICE, vgate.UART, vgate.UART),) if hybrid else UARTS
+    for service, tx_uuid, rx_uuid in layouts:
         entry = next((s for s in services if s.uuid.lower()==service),None)
         if entry is None:continue
         tx = next((c for c in entry.characteristics if c.uuid.lower()==tx_uuid),None)
@@ -66,8 +68,9 @@ def select_uart(services):
 
 
 class Elm:
-    def __init__(self, client, tx, rx):
+    def __init__(self, client, tx, rx, *, hybrid=False):
         self.client,self.tx,self.rx = client,tx,rx
+        self.hybrid = hybrid
         self.buffer = bytearray()
         self.prompt = asyncio.Event()
 
@@ -82,7 +85,9 @@ class Elm:
 
     async def command(self, command, timeout=3):
         # Explicit allowlist: adapter setup + read-only current-data requests.
-        if command not in ('ATI','ATE0','ATL0','ATS0','ATH0','ATSP0') and not re.fullmatch(r'01[0-9A-F]{2}',command):
+        allowed = (command in vgate.COMMANDS if self.hybrid else
+                   command in ('ATI','ATE0','ATL0','ATS0','ATH0','ATSP0') or bool(re.fullmatch(r'01[0-9A-F]{2}',command)))
+        if not allowed:
             raise ValueError('OBD command not allowed')
         self.buffer.clear(); self.prompt.clear()
         payload=(command+'\r').encode('ascii')
@@ -97,6 +102,11 @@ class Elm:
 
 class Service:
     def __init__(self):
+        self.hybrid = vgate_enabled()
+        self.radio_path = VGATE_RADIO if self.hybrid else None
+        self.status_path = VGATE_STATUS if self.hybrid else FOLDER/'status.json'
+        self.config_path = FOLDER/('config-vgate.json' if self.hybrid else 'config.json')
+        self.auto_paused = False
         self.state = dict(state='disconnected',message='No OBD dongle connected',devices=[],readings={},supported=[])
         self.devices = {}
         self.names = {}
@@ -104,7 +114,7 @@ class Service:
         self.ready_since = None
         self.last_command = 0
         self.retry_at = self.last_publish = 0
-        self.target = read_json(FOLDER/'config.json').get('target')
+        self.target = read_json(self.config_path).get('target')
         self.client = None
         self.scan_requested = False
         self.browsing = False
@@ -115,10 +125,10 @@ class Service:
         self.state.update(fields)
         self.state['monotonic'] = time.monotonic()
         self.state['target'] = self.target
-        atomic_json(FOLDER/'status.json',self.state)
+        atomic_json(self.status_path,self.state)
 
     def save_target(self, target):
-        atomic_json(FOLDER/'config.json',dict(target=target))
+        atomic_json(self.config_path,dict(target=target))
         self.target = target
 
     async def stop_operation(self):
@@ -128,12 +138,16 @@ class Service:
             except (asyncio.CancelledError,Exception):pass
             self.operation = None
 
-    async def scan(self):
+    async def scan(self, *, automatic=False):
         from bleak import BleakScanner
         self.publish(state='scanning',message='Scanning for BLE dongles…',readings={})
-        radio_address=read_json(FOLDER/'radio.json').get('radio_address')
+        radio_address=read_json(self.radio_path or FOLDER/'radio.json').get('radio_address')
         def found(device, advertisement):
             if device.address.upper()==radio_address:return
+            if self.hybrid:
+                name = (advertisement.local_name or device.name or '').strip().lower()
+                if name != 'ios-vlink' and vgate.SERVICE not in {item.lower() for item in advertisement.service_uuids}:
+                    return
             self.devices[device.address.upper()] = device
             self.names[device.address.upper()] = advertisement.local_name or device.name or 'Unnamed BLE device'
         scanner=BleakScanner(detection_callback=found,adapter='hci0')
@@ -142,6 +156,13 @@ class Service:
         rows=[dict(address=d.address.upper(),name=self.names.get(d.address.upper()) or d.name or 'Unnamed BLE device') for d in self.devices.values()]
         rows.sort(key=lambda row:(not any(word in row['name'].lower() for word in ('obd','elm','vlink','veepeak')),row['name']))
         self.publish(state='disconnected',message='Select your adapter' if rows else 'No BLE devices found',devices=rows)
+        if automatic:
+            if len(rows) == 1:
+                self.save_target(rows[0]['address'])
+            elif len(rows) > 1:
+                self.browsing = True
+            else:
+                self.retry_at = time.monotonic() + 20
         log.info('Discovery complete: %d devices',len(rows))
 
     async def connect(self):
@@ -157,10 +178,13 @@ class Service:
             await asyncio.wait_for(self.client.connect(),10)
             services = self.client.services
             log.info('GATT services: %s',[(s.uuid,[(c.uuid,c.properties) for c in s.characteristics]) for s in services])
-            tx,rx = select_uart(services)
-            elm=Elm(self.client,tx,rx)
+            tx,rx = select_uart(services, hybrid=self.hybrid)
+            elm=Elm(self.client,tx,rx, hybrid=self.hybrid)
             await asyncio.wait_for(self.client.start_notify(rx,elm.notify),3)
             self.publish(state='initializing',message='Checking the adapter and vehicle…',device_name=device.name or self.target)
+            if self.hybrid:
+                await self.vgate_poll(elm)
+                raise RuntimeError('OBD dongle disconnected')
             identity = await elm.command('ATI')
             if not any(x in identity.upper() for x in ('ELM','STN','OBD')):
                 raise RuntimeError('Device did not identify as an ELM-compatible adapter')
@@ -200,17 +224,42 @@ class Service:
                 except Exception:log.warning('BLE disconnect timed out or failed',exc_info=True)
                 self.client=None
 
+    async def vgate_poll(self, adapter):
+        reader = vgate.Reader(adapter)
+        await reader.configure(vgate.SETUP)
+        readings = read_json(VGATE_READINGS).get('readings', {})
+        if not isinstance(readings, dict):
+            readings = {}
+        next_cvt = failures = 0
+        while self.client.is_connected:
+            started = time.monotonic()
+            result = await reader.read(vgate.BATTERY)
+            failures = 0 if result else failures + 1
+            sampled = time.monotonic()
+            readings.update({key: dict(value=value, monotonic=sampled) for key, value in result.items()})
+            if started >= next_cvt:
+                result = await reader.read(vgate.CVT)
+                sampled = time.monotonic()
+                readings.update({key: dict(value=value, monotonic=sampled) for key, value in result.items()})
+                next_cvt = started + vgate.CVT_POLL_SECONDS
+            atomic_json(VGATE_READINGS, dict(readings=readings))
+            self.publish(state='connected', message='Vgate live readings')
+            if failures >= 4:
+                raise RuntimeError('No usable IMA battery replies')
+            await asyncio.sleep(max(.12, .7-(time.monotonic()-started)))
+
     async def run(self):
         self.publish()
         while True:
             now=time.monotonic()
-            ready=radio_ready(now)
+            ready=radio_ready(now, self.radio_path) if self.hybrid else radio_ready(now)
             if not ready:
                 self.ready_since=None
                 await self.stop_operation()
                 self.scan_requested=False
                 self.browsing=False
-                self.publish(state='paused',message='Waiting for radio connection · radio has priority',readings={})
+                if self.state['state'] != 'paused':
+                    self.publish(state='paused',message='Waiting for radio connection · radio has priority',readings={})
             elif self.ready_since is None:
                 self.ready_since=now
             command=read_json(FOLDER/'command.json')
@@ -219,7 +268,10 @@ class Service:
                 if abs(time.time()-command.get('time',0))<15:
                     action=command.get('action')
                     if action=='disconnect':
-                        self.save_target(None)
+                        if self.hybrid:
+                            self.auto_paused = True
+                        else:
+                            self.save_target(None)
                         await self.stop_operation()
                         self.publish(state='disconnected',message='OBD dongle disconnected',readings={})
                     elif action=='scan' and ready:
@@ -229,8 +281,11 @@ class Service:
                         self.browsing=True
                     elif action=='connect' and ready:
                         address=command.get('address','').upper()
-                        if re.fullmatch(r'(?:[0-9A-F]{2}:){5}[0-9A-F]{2}',address) and address != read_json(FOLDER/'radio.json').get('radio_address'):
+                        if (re.fullmatch(r'(?:[0-9A-F]{2}:){5}[0-9A-F]{2}',address)
+                                and address != read_json(self.radio_path or FOLDER/'radio.json').get('radio_address')
+                                and (not self.hybrid or address in self.devices)):
                             self.save_target(address)
+                            self.auto_paused = False
                             await self.stop_operation()
                             self.scan_requested=False
                             self.browsing=False
@@ -247,8 +302,11 @@ class Service:
                 if self.scan_requested:
                     self.scan_requested=False
                     self.operation=asyncio.create_task(self.scan())
-                elif self.target and not self.browsing and now>=self.retry_at:
+                elif self.target and not self.browsing and not self.auto_paused and now>=self.retry_at:
                     self.operation=asyncio.create_task(self.connect())
+                elif self.hybrid and not self.target and not self.browsing and not self.auto_paused and now>=self.retry_at:
+                    self.devices.clear()
+                    self.operation=asyncio.create_task(self.scan(automatic=True))
                 elif self.state['state']=='paused':
                     self.publish(state='disconnected',message='Ready · tap Scan')
             if now-self.last_publish>=1:

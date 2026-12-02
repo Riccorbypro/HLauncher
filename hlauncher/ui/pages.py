@@ -99,11 +99,6 @@ def parked_only(ui):
         page.button((240, 360, 480, 414), 'Back to Home', ui.home, secondary=True)
     present(ui, page)
 
-def obd_coming_soon(ui):
-    page = page_for(ui, 'OBD Gauges', ui.home)
-    page.text((360, 236), 'Coming soon', 28, fill='#ffffff', anchor='mm')
-    present(ui, page)
-
 
 def system(ui):
     info=ui.storage_info
@@ -338,7 +333,9 @@ def plugin_detail(ui):
         rows.append(Row('Dongle info', ui.adapter_info_page))
         rows.append(Row('Frame rate', ui.toggle_carplay_fps, value=f'{ui.prefs.carplay_fps} FPS'))
         rows.append(Row('Adapter icon',ui.adapter_branding_page))
-    elif manifest.id=='obd':rows.append(Row('Coming soon', None))
+    elif manifest.id == 'obd':
+        rows.append(Row('Choose Temperature Unit', ui.toggle_obd_temperature_unit,
+                        value=f'°{ui.prefs.obd_temperature_unit}'))
     elif manifest.keep_alive and manifest.id!='android-auto':
         rows.append(Row('Run in background',lambda:ui.toggle_background(manifest.id),toggle=ui.prefs.background_enabled(manifest)))
     if manifest.id in ('carplay', 'android-auto'):
@@ -346,7 +343,7 @@ def plugin_detail(ui):
                         toggle=ui.prefs.auto_night(manifest.id)))
         rows.append(Row('Use car built-in GPS', lambda: ui.toggle_car_gps(manifest.id),
                         toggle=ui.prefs.car_gps(manifest.id)))
-    if settings_menu(ui, manifest.name, ui.plugin_settings, row_items(rows)):
+    if settings_menu(ui, manifest.name, ui.plugin_settings, row_items(rows), footer=ui.banner):
         return
     p=page_for(ui,manifest.name,ui.plugin_settings)
     draw_rows(ui,p,rows,key='plugin:'+manifest.id)
@@ -773,4 +770,4 @@ PAGES={'vehicle_model_settings':vehicle_model,'projection_phone':projection_phon
        'shutdown_confirm':shutdown,'shutdown_pending':shutdown,'about_settings':about,
        'legal_info':legal_info,'audio_coming_soon':audio_coming_soon,
        'theme_preview':theme_preview,'preview_colors':themes,
-       'safety_agreement':safety_agreement,'obd_coming_soon':obd_coming_soon}
+       'safety_agreement':safety_agreement}

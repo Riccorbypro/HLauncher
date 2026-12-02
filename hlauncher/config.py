@@ -58,7 +58,7 @@ class Preferences:
                      "debug_mode": False, "show_clock": False, "ssh_enabled": False, "wifi_power": "off",
                      "wifi_delay_boot": True, "vehicle_model": "auto", "vehicle_model_vin": None,
                      "layout_theme": "oem", "vehicle_hidden": [], "include_beta_updates": False, "development_branch": "develop", "source_updates": False,
-                     "home_pages": [], "carplay_fps": CARPLAY_FRAME_RATES[0],
+                     "home_pages": [], "carplay_fps": CARPLAY_FRAME_RATES[0], "obd_temperature_unit": "C",
                      "projection_auto_launch": False,
                      "carplay_auto_night": True, "android_auto_auto_night": True,
                      "carplay_car_gps": False, "android_auto_car_gps": False}
@@ -105,6 +105,9 @@ class Preferences:
             fps = loaded.get('carplay_fps')
             if type(fps) is int and fps in CARPLAY_FRAME_RATES:
                 self.data['carplay_fps'] = fps
+            unit = loaded.get('obd_temperature_unit')
+            if unit in ('C', 'F'):
+                self.data['obd_temperature_unit'] = unit
             for key in ('carplay_auto_night', 'android_auto_auto_night',
                         'carplay_car_gps', 'android_auto_car_gps'):
                 if type(loaded.get(key)) is bool:
@@ -283,6 +286,21 @@ class Preferences:
             self.save(force=('carplay_fps',))
         except OSError:
             self.data['carplay_fps'] = previous
+            raise
+
+    @property
+    def obd_temperature_unit(self) -> str:
+        return self.data['obd_temperature_unit']
+
+    def set_obd_temperature_unit(self, unit: str) -> None:
+        if unit not in ('C', 'F'):
+            raise ValueError('OBD temperature unit must be C or F')
+        previous = self.obd_temperature_unit
+        self.data['obd_temperature_unit'] = unit
+        try:
+            self.save(force=('obd_temperature_unit',))
+        except OSError:
+            self.data['obd_temperature_unit'] = previous
             raise
 
     def auto_night(self, plugin_id):

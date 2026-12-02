@@ -12,12 +12,54 @@ import threading
 import time
 from . import captive_portal
 from .config import RUNTIME_DIR, STATE_DIR, WIFI_POWER_MODES, Preferences
+from .obd import VGATE_STATUS, atomic_json as obd_atomic_json, read_json as obd_read_json, vgate_enabled
 from .setup_state import SetupState, atomic_json, address
 from .storage import configure, execute, status as storage_status
 from .wifi_power import BOOT_HOLD, WifiPower
 from .wifi_status import sample as sample_wifi
 
 WIFI_PROFILE = Path('/etc/NetworkManager/system-connections/hlauncher-wifi.nmconnection')
+VGATE_LOCK = threading.Lock()
+
+VGATE_PANEL = """
+<details id="vgate-panel"><summary>Vgate Bluetooth</summary>
+<p id="vgate-state" role="status"></p><label for="vgate-device">Adapter</label>
+<select id="vgate-device"><option value="">Choose a Vgate</option></select>
+<button class="secondary" onclick="vgateAction('scan')">Scan</button>
+<button class="secondary" onclick="vgateAction('connect')">Connect</button>
+<button class="secondary" onclick="vgateAction('disconnect')">Disconnect</button></details>
+<script>
+const vgatePanel=document.getElementById('vgate-panel');
+const vgateState=document.getElementById('vgate-state');
+const vgateDevice=document.getElementById('vgate-device');
+let vgatePending=false;
+async function vgateStatus(){
+ if(!vgatePanel.open||vgatePending)return;
+ try{
+  const response=await fetch('/api/vgate');
+  const view=await response.json();
+  if(!response.ok)throw new Error(view.error);
+  const chosen=vgateDevice.value;
+  vgateDevice.replaceChildren(new Option('Choose a Vgate',''),...(view.devices||[])
+   .map(d=>new Option(d.name+' ('+d.address+')',d.address)));
+  vgateDevice.value=chosen||view.target||'';
+  vgateState.textContent=view.message;
+ }catch(error){vgateState.textContent=error.message}
+}
+async function vgateAction(action){
+ if(vgatePending)return;
+ vgatePending=true;
+ try{
+  const response=await fetch('/api/vgate',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({action,address:vgateDevice.value})});
+  const view=await response.json();
+  vgateState.textContent=response.ok?'Requested':view.error;
+ }catch(error){vgateState.textContent=error.message}finally{vgatePending=false}
+}
+vgatePanel.addEventListener('toggle',vgateStatus);
+setInterval(vgateStatus,2000);
+</script>
+"""
 
 UPDATER_CONFIG=Path('/etc/hlauncher-updater/config.json')
 
@@ -545,7 +587,11 @@ def handler_for(state, maintenance):
                     return captive_portal.redirect(self)
                 return self.send(403, {'error':'Host rejected'})
             if self.path == '/':
-                return self.send(200,PAGE,'text/html; charset=utf-8')
+                content = PAGE
+                if hotspot and vgate_enabled():
+                    marker = '<details><summary>Support</summary>'
+                    content = PAGE.replace(marker, marker + VGATE_PANEL, 1)
+                return self.send(200,content,'text/html; charset=utf-8')
             if getattr(self, 'command', None) == 'HEAD':
                 return self.send(404, {'error':'Not found'})
             if self.path in ('/api/wifi-networks', '/api/wifi-networks?refresh=1'):
@@ -567,6 +613,13 @@ def handler_for(state, maintenance):
                     while block:=source.read(65536):self.wfile.write(block)
                 return
             prefs = Preferences(state.folder/'settings.json')
+            if self.path == '/api/vgate':
+                if not hotspot or not vgate_enabled() or not prefs.data['debug_mode']:
+                    return self.send(403, {'error':'Use the Pi hotspot and enable Debug mode first'})
+                status = obd_read_json(VGATE_STATUS)
+                view = {key:status[key] for key in ('devices','target','message') if key in status}
+                view.setdefault('message','Waiting for CarHome')
+                return self.send(200,view)
             if self.path == '/api/status':
                 return self.send(200,dict(radio=state.peer or 'Waiting for pairing',
                     setup_complete=prefs.data['setup_complete'], debug=prefs.data['debug_mode'],
@@ -658,6 +711,26 @@ def handler_for(state, maintenance):
                     except ValueError as exc:
                         return self.send(400, {'error': str(exc)})
                     return self.send(201, {'id': theme.id, 'name': theme.name})
+                elif self.path == '/api/vgate':
+                    prefs = Preferences(state.folder/'settings.json')
+                    if (self.connection.getsockname()[0] != captive_portal.ADDRESS
+                            or not vgate_enabled() or not prefs.data['debug_mode']):
+                        return self.send(403, {'error':'Use the Pi hotspot and enable Debug mode first'})
+                    action = data.get('action')
+                    if action not in ('scan','connect','disconnect'):
+                        raise ValueError('Unknown Vgate operation')
+                    status = obd_read_json(VGATE_STATUS)
+                    if status.get('state') == 'paused' and action != 'disconnect':
+                        return self.send(409, {'error':'Connect CarHome first'})
+                    fields = {}
+                    if action == 'connect':
+                        selected = data.get('address')
+                        if selected not in [item['address'] for item in status.get('devices', [])]:
+                            return self.send(409, {'error':'Scan and select an adapter first'})
+                        fields['address'] = selected
+                    with VGATE_LOCK:
+                        obd_atomic_json(state.folder/'obd'/'command.json',
+                                        dict(id=time.time_ns(), time=time.time(), action=action, **fields))
                 elif self.path == '/api/debug':
                     prefs = Preferences(state.folder/'settings.json'); prefs.data['debug_mode'] = not prefs.data['debug_mode']; prefs.save()
                 elif self.path == '/api/manual':
