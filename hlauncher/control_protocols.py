@@ -19,6 +19,15 @@ class HfpProjection:
         self.call_setup = 0
         self.call_held = 0
         self.voice_requested_at = None
+        self.caller_id_enabled = False
+        self.last_ring = None
+        self.last_caller = None
+
+    def configure(self, raw):
+        command = raw[:512].decode('ascii', errors='replace').strip().upper()
+        if command in ('AT+CLIP=0', 'AT+CLIP=1'):
+            self.caller_id_enabled = command.endswith('1')
+            self.last_caller = None
 
     def radio_button(self, event, now=None):
         """Ignore a radio activation immediately following our own BVRA request."""
@@ -43,12 +52,27 @@ class HfpProjection:
                 if i==0 or current[i]:messages.append(prefix+str(int(current[i])))
             elif current[i]!=self.previous[i]:messages.append(prefix+str(int(current[i])))
         call = normalize_call(fields.get('call'))
-        setup = int(call.get('phase') == 'incoming')
+        setup = {'incoming': 1, 'dialing': 2, 'alerting': 3}.get(call.get('phase'), 0)
         held = 2 if call.get('phase') == 'held' else 0
         if setup != self.call_setup:
             messages.append('+CIEV:3,' + str(setup))
-            if setup:
+        now = time.monotonic() if now is None else now
+        if setup == 1:
+            ring_due = self.last_ring is None or now - self.last_ring >= 2
+            if ring_due:
                 messages.append('RING')
+                self.last_ring = now
+            identity = (call.get('number', ''), call.get('name', ''))
+            if self.caller_id_enabled and any(identity) and (ring_due or identity != self.last_caller):
+                number, name = identity
+                number_type = 145 if number.startswith('+') else 129
+                notification = f'+CLIP: "{number}",{number_type}'
+                if name:
+                    notification += f',,,"{name}"'
+                messages.append(notification)
+                self.last_caller = identity
+        else:
+            self.last_ring = self.last_caller = None
         if held != self.call_held:
             messages.append('+CIEV:4,' + str(held))
         self.call_setup, self.call_held = setup, held
@@ -108,7 +132,7 @@ def hfp_request(raw, voice=None):
         voice = voice or {}
         details = normalize_call(voice.get('call'))
         phase = details.get('phase')
-        if voice.get('call_audio') is not True and phase != 'incoming':
+        if voice.get('call_audio') is not True and phase not in ('incoming', 'dialing', 'alerting'):
             return ('OK',), None
         number = details.get('number', '')
         label = details.get('name')
@@ -118,8 +142,9 @@ def hfp_request(raw, voice=None):
         # the adapter reports only call audio, with no incoming call event.
         direction = int(details.get('incoming', False))
         number_type = 145 if number.startswith('+') else 129
-        call_status = {'incoming': 4, 'held': 1}.get(phase, 0)
-        listing = f'+CLCC: 1,{direction},{call_status},0,0,"{number}",{number_type}'
+        call_status = {'incoming': 4, 'dialing': 2, 'alerting': 3, 'held': 1}.get(phase, 0)
+        multiparty = int(details.get('multiparty', False))
+        listing = f'+CLCC: 1,{direction},{call_status},0,{multiparty},"{number}",{number_type}'
         if label:
             listing += f',"{label}"'
         return (listing, 'OK'), None

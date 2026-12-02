@@ -14,6 +14,9 @@
   in the GitHub release description.
 - Validate the complete release with `scripts/validate_release.py` before upload.
   Do not publish an update-only release or an image with developer SSH access.
+- Keep only one published development release at a time. After publishing and
+  verifying its replacement, remove older development releases, including
+  withdrawn drafts. Preserve stable releases and historical source references.
 
 ## Updater compatibility
 
@@ -23,3 +26,8 @@
 - Preserve the installed updater's system contract and state compatibility,
   including saved user data and rollback. Verify the upgrade and rollback from
   the current release before publishing a new release.
+
+## External plugins
+
+- Keep separately developed external plugins outside this repository. Do not
+  bundle them in HLauncher source, images, or signed update packages.

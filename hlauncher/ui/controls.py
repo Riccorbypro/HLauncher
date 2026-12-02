@@ -41,10 +41,8 @@ class Page:
         if self.colors:
             if fill in ('#ffffff', '#efedf6', '#f4f4f7'):
                 fill = self.colors['text']
-            elif fill == '#c2c0cc':
+            elif fill in ('#c2c0cc', '#b8bbc2'):
                 fill = self.colors['muted']
-            elif fill == '#efbd82':
-                fill = self.accent
         self.draw.text(xy,str(text),font=font(size),fill=fill,anchor=anchor)
 
     def fit(self,text,width,size=16):
@@ -141,7 +139,7 @@ class Page:
         self.draw.line((24,y+28,696,y+28),fill=self.edge)
 
     def notice(self,text,y=452):
-        if text:self.text((24,y),self.fit(text,672,14),14,fill='#efbd82')
+        if text:self.text((24,y),self.fit(text,672,14),14,fill='#b8bbc2')
 
     def frame(self):
         image=self.image if self.size==(720,480) else self.image.resize(self.size,Image.Resampling.LANCZOS)

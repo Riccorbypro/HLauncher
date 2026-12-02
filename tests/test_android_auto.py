@@ -48,6 +48,37 @@ class AndroidAuto(unittest.TestCase):
         self.assertEqual(mic['type'], 'microphone.pcm')
         self.assertEqual(base64.b64decode(mic['pcm']), pcm)
 
+    def test_call_and_microphone_state_reach_the_factory_hfp_interface(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from hlauncher.control_protocols import HfpProjection, hfp_request
+        with patch.dict(sys.modules, input=inputs):
+            spec = importlib.util.spec_from_file_location('aa_call_worker', ROOT/'plugins/android-auto/worker.py')
+            worker = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(worker)
+        engine = worker.Engine(SimpleNamespace())
+        radio = HfpProjection()
+        radio.update({})
+        engine.call = dict(phase='incoming', incoming=True, name='Test Caller', number='+15550100')
+        ringing = engine.voice_snapshot()
+        self.assertEqual(radio.update(ringing), ['+CIEV:3,1', 'RING'])
+        self.assertIn('"+15550100",145,"Test Caller"', hfp_request(b'AT+CLCC', ringing)[0][0])
+        engine.call['phase'] = 'active'
+        engine.call_stream = engine.mic_requested = True
+        active = engine.voice_snapshot()
+        self.assertTrue(active['recording'])
+        self.assertFalse(active['siri'])
+        self.assertEqual(radio.update(active), ['+CIEV:2,1', '+CIEV:3,0'])
+        engine.call = {}
+        engine.call_stream = engine.mic_requested = False
+        self.assertEqual(radio.update(engine.voice_snapshot()), ['+CIEV:2,0'])
+        self.assertEqual(hfp_request(b'AT+CLCC', engine.voice_snapshot())[0], ('OK',))
+        # Telephony audio alone is enough when a phone omits caller metadata.
+        engine.call_stream = True
+        self.assertTrue(engine.voice_snapshot()['call_audio'])
+        engine.done.set()
+        self.assertFalse(engine.voice_snapshot()['call_audio'])
+
     def test_simultaneous_pinch_and_release_preserve_contact_ids(self):
         router=inputs.TouchRouter()
         events=router.feed({'contacts':[contact(0),contact(1,20000)]})

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+    <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+    <key>CFBundleDisplayName</key><string>HondaLink Drive</string>
+    <key>CFBundleName</key><string>HondaLinkDrive</string>
+    <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleVersion</key><string>6</string>
+    <key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict>
+        <key>CFBundleIconFiles</key><array><string>AppIcon60x60</string></array>
+        <key>UIPrerenderedIcon</key><true/>
+    </dict></dict>
+    <key>CFBundleShortVersionString</key><string>0.4.0</string>
+    <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
+    <key>LSRequiresIPhoneOS</key><true/>
+    <key>MinimumOSVersion</key><string>26.0</string>
+    <key>UIDeviceFamily</key><array><integer>1</integer></array>
+    <key>UILaunchScreen</key><dict/>
+    <key>UISupportedInterfaceOrientations</key><array>
+        <string>UIInterfaceOrientationPortrait</string>
+        <string>UIInterfaceOrientationLandscapeLeft</string>
+        <string>UIInterfaceOrientationLandscapeRight</string>
+    </array>
+    <key>CFBundleURLTypes</key><array><dict>
+        <key>CFBundleTypeRole</key><string>Viewer</string>
+        <key>CFBundleURLSchemes</key><array><string>com.honda.hondalink.connect</string><string>com.honda.hondalink.launcher</string></array>
+    </dict><dict><key>CFBundleURLSchemes</key><array><string>hondalinkdrive</string></array></dict></array>
+    <key>LSApplicationQueriesSchemes</key><array><string>spotify</string></array>
+    <key>NSLocationWhenInUseUsageDescription</key><string>Show your position and driving route, including during active navigation after you switch apps.</string>
+    <key>NSAppleMusicUsageDescription</key><string>Show and control Apple Music’s current song in its own music view.</string>
+    <key>UIBackgroundModes</key><array><string>external-accessory</string><string>location</string></array>
+    <key>UISupportedExternalAccessoryProtocols</key><array>
+        <string>jp.co.honda.rd.dispaudio.app.generals</string>
+        <string>jp.co.honda.rd.dispaudio.app.hondalink</string>
+    </array>
+    <key>UIApplicationSceneManifest</key><dict>
+        <key>UIApplicationSupportsMultipleScenes</key><true/>
+        <key>UISceneConfigurations</key><dict>
+            <key>UIWindowSceneSessionRoleApplication</key><array><dict>
+                <key>UISceneDelegateClassName</key><string>DriveSceneDelegate</string>
+            </dict></array>
+            <key>UIWindowSceneSessionRoleExternalDisplayNonInteractive</key><array><dict>
+                <key>UISceneDelegateClassName</key><string>DriveSceneDelegate</string>
+            </dict></array>
+        </dict>
+    </dict>
+</dict></plist>

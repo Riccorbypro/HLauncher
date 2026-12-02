@@ -79,7 +79,12 @@ export class PhoneConnections {
   confirm() {
     if(this.pending?.stage==='connecting' && this.connected && this.peer===this.pending.peer && this.peerRevision>this.pending.minPeerRevision)this.finish('connected');
   }
-  plugged() {this.connected=true;this.confirm();}
+  plugged() {
+    this.connected=true;this.confirm();
+    // Plugged establishes a projection session even on firmware that omits a
+    // fresh btMacAddr report. Release the request without claiming its identity.
+    if(this.pending?.stage==='connecting')this.finish('session_active');
+  }
   async unplugged() {
     this.connected=false;this.peer='';
     if(this.pending?.stage==='disconnecting')await this.select(this.pending);

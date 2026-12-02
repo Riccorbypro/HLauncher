@@ -32,3 +32,28 @@ Compare differences between samples over the same active interval, not cumulativ
 The ordered-start experiment did not fix simultaneous-finger behavior. Review found that the legacy-to-multitouch transition emitted a synthetic first-finger release, which could turn a short first contact into a tap. The current bridge uses one continuous `SendMultiTouch` stream for both single-finger and two-finger input; adding the second pointer emits first-pointer Move plus second-pointer Down, without an intervening Up.
 
 The owner confirmed that normal taps, swipes and pinches with both fingers placed together all worked after the continuous-contact change. The lower polling delays also made page swipes feel somewhat smoother. Earlier car-test samples showed roughly 40–56 incoming video packets per second, 50–76ms maximum packet gaps in some windows, and around 10ms mean decode time. All decoded frames reached the core without plugin backpressure or superseded host frames in those samples. These measurements do not establish a hard dongle limit or promise a constant 60fps.
+
+
+## Diagnostic export checks
+
+`PYTHONPATH=tests python3 -m unittest test_diagnostic_export` checks actual ZIP
+contents, required command outputs, missing logs, bounded collection, privacy
+filtering (including opaque raw-capture payloads), exclusive filenames, failed
+flush cleanup, destination identity changes, asynchronous work and production
+radio navigation/parking restrictions. USB discovery excludes SD and system
+volumes; unmounted USB filesystems are probed read-only in a private runtime
+mount, then remounted for an explicitly selected export. No disk is formatted,
+partitioned, or used to disable storage protection.
+
+Collection caps each section at 256 KiB, the combined contents at 8 MiB, individual
+commands at five seconds and command collection at 90 seconds. Linux uses
+`renameat2(RENAME_NOREPLACE)` to publish a complete archive atomically; platforms
+or filesystems without that operation use an exclusive-create fallback and remove
+their own incomplete files after failures. File and directory flushes precede
+success; temporary export mounts are unmounted before completion is reported.
+
+On a Pi, also verify FAT32/exFAT and multiple physical USB drives, a read-only
+mount, insufficient space, unplugging during collection/write/flush, driver
+availability, actual journald/log access, background audio/connection continuity,
+and shutdown/removal. Desktop tests do not certify physical USB durability or
+Pi audio timing. No installed updater or filesystem-layout migration is needed.

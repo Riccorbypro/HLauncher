@@ -20,6 +20,7 @@ class ParkedSettings(unittest.TestCase):
     def setUp(self):
         temp = self.enterContext(tempfile.TemporaryDirectory())
         self.prefs = Preferences(Path(temp) / 'settings.json')
+        self.prefs.data['vehicle_firmware_probe'] = False
         self.monitor = ProtocolDiagnostics(Path(temp) / 'captures')
         self.ui = Launcher(framebuffer=Display(), preferences=self.prefs, manifests={},
                            protocol_diagnostics=self.monitor)
@@ -275,6 +276,8 @@ class ParkedSettings(unittest.TestCase):
         next(callback for _, callback in self.ui.actions if callback == self.ui.system_settings)()
         self.assertNotIn(self.ui.debug_tools, [callback for _, callback in self.ui.actions])
         self.ui.toggle_debug()
+        from hlauncher.ui.scroll_list import move
+        move(self.ui,128)
         next(callback for _, callback in self.ui.actions if callback == self.ui.debug_tools)()
         next(callback for _, callback in self.ui.actions if callback == self.ui.diagnostics_menu)()
         next(callback for _, callback in self.ui.actions if callback == self.ui.open_parking_status)()

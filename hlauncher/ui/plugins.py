@@ -66,7 +66,7 @@ class Manager:
             self.notice = ''
             done(result)
         except Exception as exc:
-            self.notice = str(exc)[:160] if isinstance(exc, ValueError) else 'Could not complete the operation. Check the source and try again.'
+            self.notice = str(exc)[:160] if isinstance(exc, ValueError) else 'Operation failed'
             if self.ui.mode != 'plugin_manager':
                 self.ui.banner = self.notice
             self.ui.draw()
@@ -104,7 +104,7 @@ class Manager:
         else:
             self.rows = [Row(item['name'], lambda item=item: self.prepare(
                 lambda path: plugin_sources.fetch_asset(item, path)), value=item['tag']) for item in rows]
-        self.notice = '' if rows or source == 'usb' else 'No .hlp packages found.'
+        self.notice = '' if rows or source == 'usb' else 'No plugin packages found'
         self.ui.list_offsets = getattr(self.ui, 'list_offsets', {})
         self.ui.list_offsets['plugin-packages'] = 0
         self.go('packages')
@@ -270,7 +270,7 @@ class Manager:
             self.keyboard(page)
         notice_y = 432 if self.view in ('github', 'endpoint') else 445
         for i, line in enumerate(wrap_status('' if self.job else self.notice, page.draw, font(15), 660)[:2]):
-            page.text((24, notice_y + i * 19), line, 15, fill='#efbd82')
+            page.text((24, notice_y + i * 19), line, 15, fill='#b8bbc2')
         present(ui, page)
 
     def keyboard(self, page):

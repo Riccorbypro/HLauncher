@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.andrerinas.headunitrevived">
+  <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
+  <application android:theme="@android:style/Theme.Material.NoActionBar" android:label="OHU test double">
+    <activity android:name="com.andrerinas.openheadunit.aap.AapProjectionActivity" android:exported="true" android:allowEmbedded="true" android:resizeableActivity="true" android:launchMode="singleTask" />
+    <receiver android:name="com.andrerinas.openheadunit.automation.AutomationReceiver" android:exported="true" />
+    <receiver android:name="com.andrerinas.openheadunit.app.RemoteControlReceiver" android:exported="true" />
+  </application>
+</manifest>

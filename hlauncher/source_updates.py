@@ -19,8 +19,8 @@ SOURCE_UPDATE_API=1
 ROOT=Path(__file__).resolve().parents[1]
 API='https://api.github.com/repos/'+updater.REPOSITORY
 OVERLAY_FILES=('channel_updates.py','development_builds.py','source_updates.py',
-               'update_client.py','ui/updates.py')
-ACTIONS=('updates_page','release_notes_page','release_notes_move','toggle_beta_updates',
+               'update_client.py','startup_updates.py','ui/updates.py')
+ACTIONS=('updates_page','update_settings_page','update_options_page','toggle_startup_updates','release_notes_page','release_notes_move','toggle_beta_updates',
          'development_branches_page','select_development_branch','toggle_source_updates',
          'install_update','confirm_update','update_request')
 
@@ -52,7 +52,7 @@ def check(service):
     fields=dict(branches=sorted(rows,key=lambda r:r['branch']),selected_branch=selected,
                 available_channel='source',available=None,available_branch=None,
                 available_commit=None,available_built_at=None,stable_available=None,
-                stable_return=False,notes_version=None)
+                stable_return=False,notes_version=None,checked_at=time.time())
     # Retain the signed path back to stable while source testing is selected.
     try:
         listing=service.cache/'source-stable.json'
@@ -181,6 +181,7 @@ def apply(launcher):
         except ValueError:self.data['development_branch']='develop'
         self.data['source_updates']=saved.get('source_updates') is True
         self.data['include_beta_updates']=saved.get('include_beta_updates') is True
+        self.data['startup_update_checks']=saved.get('startup_update_checks', True) is not False
     Preferences.__init__=initialize
     original_launcher_init=launcher.__init__
     def initialize_launcher(self,*args,**kwargs):
@@ -193,7 +194,9 @@ def apply(launcher):
     launcher.__init__=initialize_launcher
     original_draw=launcher.draw
     def draw(self):
-        if self.mode in ('updates','update_confirm','development_branches'):
+        if self.mode in ('updates','update_confirm','development_branches','update_settings','update_options'):
+            if hasattr(self, 'protocols') and not self.protocols.parked_for_setup():
+                return original_draw(self)
             from .ui.updates import draw_launcher
             return draw_launcher(self)
         return original_draw(self)

@@ -10,21 +10,39 @@ validated system migration.
 
 ## User operation
 
-Settings → System → Software updates offers **Check for updates**, installation,
-and **Restore version VERSION** when a previous installation exists. Stable
-releases from `evy0311/HLauncher` are the default. Check **Include beta builds**
-to include GitHub prereleases from `develop` in the next check. If both channels
-have an update, the page offers both. Connect Wi-Fi first.
+Settings → System → Software updates shows the installed version and update
+status. **Check for updates** checks online; **Review update** opens the normal
+installation confirmation when a version is available. **Release notes** on that
+review screen explains what changed. **Check again** refreshes the offer.
+Connect Wi-Fi first.
 
-The screen groups installed and previous versions, keeps secondary actions quiet,
-and emphasizes the next update action. Busy states use larger status text.
+**Update settings** contains the startup-check toggle, Development builds opt-in,
+and selected development branch. Stable releases from `evy0311/HLauncher` are
+the default. **Recovery** contains local update files, a stable alternative when
+available, and **Restore previous version** when a previous installation exists.
+
+**Startup Wi-Fi check** is on by default and can be switched off in Update settings.
+Once the launcher is ready and Wi-Fi connects, it checks in the background once
+per startup, using the selected development branch and existing update preferences.
+Offline, failed, timed-out and unchanged-version checks stay silent. Reconnecting
+Wi-Fi or switching apps does not repeat the check or notification.
+
+A newer eligible version shows a popup over the current app, including phone
+projection. **Later** dismisses it without stopping the app or its connections.
+**Update** opens Software updates for review; it does not download or install.
+While the parking gate is active, Update is disabled and Later still works.
+Turning off startup checks persists across restarts; manual checks remain available.
+Returning to an older stable or switching to an older branch build stays manual.
+
+The main screen emphasizes the current status and next action. Preferences and
+recovery live on their own screens, with large touch targets and quiet controls.
 The visual polish follows [unslop by Damir Sokolovsky (@heydamir)](https://heydamir.design/unslop), CC BY 4.0.
 
 On a beta, **Check for updates** can also offer **Return to stable** if the
 latest stable is older than the installed beta and compatible with the image.
 Returning to stable keeps saved settings and plugins and retains the beta as
 the previous installed version. The checkbox controls discovery of newer
-betas. A check is manual and installation requires confirmation.
+betas. Installation requires confirmation.
 
 An older update-enabled image needs one signed update that includes the beta
 checkbox. Install the first compatible beta with its local `.hlu` file through

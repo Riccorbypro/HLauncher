@@ -201,15 +201,14 @@ class Factory:public oa::service::IServiceFactory {
     boost::asio::io_service& io;Output& out;std::shared_ptr<Input> input;
     bool nightMode;
     bool carGps;
-    bool extendedServices;
     std::optional<GpsFix> gps;
     VehicleState vehicle;
     std::weak_ptr<SessionSensors> sensors;
     std::weak_ptr<RadioMicrophone> microphone;
 public:
     Factory(boost::asio::io_service& i,Output& o,std::shared_ptr<Input> in,bool initialNightMode=false,
-            bool carGps=false,bool extendedServices=false):
-      io(i),out(o),input(in),nightMode(initialNightMode),carGps(carGps),extendedServices(extendedServices){}
+            bool carGps=false):
+      io(i),out(o),input(in),nightMode(initialNightMode),carGps(carGps){}
     void setGps(std::optional<GpsFix> fix) {
         gps = carGps ? fix : std::nullopt;
         if (auto session = sensors.lock()) session->setGps(gps);
@@ -233,18 +232,15 @@ public:
       services.emplace_back(std::make_shared<oa::service::mediasink::MediaAudioService>(io,messenger,std::make_shared<Audio>(out,48000,2,0)));
       services.emplace_back(std::make_shared<oa::service::mediasink::GuidanceAudioService>(io,messenger,std::make_shared<Audio>(out,16000,1,1)));
       services.emplace_back(std::make_shared<oa::service::mediasink::SystemAudioService>(io,messenger,std::make_shared<Audio>(out,16000,1,2)));
-      if (extendedServices)
-          services.emplace_back(std::make_shared<oa::service::mediasink::TelephonyAudioService>(
-              io, messenger, std::make_shared<Audio>(out, 16000, 1, 3)));
+      services.emplace_back(std::make_shared<oa::service::mediasink::TelephonyAudioService>(
+          io, messenger, std::make_shared<Audio>(out, 16000, 1, 3)));
       auto mic = std::make_shared<RadioMicrophone>([output=&out](bool requested) {
           output->json({{"state", "microphone_request"}, {"requested", requested}});
       });
       microphone = mic;
       services.emplace_back(std::make_shared<oa::service::mediasource::MicrophoneMediaSourceService>(io, messenger, mic));
-      if (extendedServices) {
-          services.emplace_back(std::make_shared<ProjectionPhoneStatus>(io, messenger, out));
-          services.emplace_back(std::make_shared<ProjectionMediaStatus>(io, messenger, out));
-      }
+      services.emplace_back(std::make_shared<ProjectionPhoneStatus>(io, messenger, out));
+      services.emplace_back(std::make_shared<ProjectionMediaStatus>(io, messenger, out));
       auto sessionSensors=std::make_shared<SessionSensors>(io,messenger,nightMode,vehicle,carGps,gps);
       sensors=sessionSensors;
       services.emplace_back(std::move(sessionSensors));
@@ -306,9 +302,11 @@ int main(int argc,char** argv){
       Factory factory(io,*out,input,false,gps);auto services=factory.create(nullptr);
       aap_protobuf::service::control::message::ServiceDiscoveryResponse response;
       for(auto& service:services)service->fillFeatures(response);
-      std::set<uint32_t> ids;bool mic=false,sensors=false,inputOk=false;int audio=0,video=0;
+      std::set<uint32_t> ids;bool mic=false,sensors=false,inputOk=false,phoneStatus=false,mediaStatus=false,telephony=false;int audio=0,video=0;
       for(const auto& channel:response.channels()){
         ids.insert(channel.id());
+        phoneStatus = phoneStatus || channel.has_phone_status_service();
+        mediaStatus = mediaStatus || channel.has_media_playback_service();
         if(channel.has_media_source_service()){
           const auto& config=channel.media_source_service().audio_config();
           mic=config.sampling_rate()==16000&&config.number_of_bits()==16&&config.number_of_channels()==1;
@@ -326,11 +324,17 @@ int main(int argc,char** argv){
           if(source.touchscreen_size()==1){const auto& screen=source.touchscreen(0);inputOk=screen.width()==800&&screen.height()==480;}
         }
         if(channel.has_media_sink_service()){
-          if(channel.media_sink_service().video_configs_size())++video;else ++audio;
+          const auto& sink = channel.media_sink_service();
+          if(sink.video_configs_size())++video;else ++audio;
+          if(channel.id() == static_cast<uint32_t>(aasdk::messenger::ChannelId::MEDIA_SINK_TELEPHONY_AUDIO)) {
+            telephony = sink.audio_type() == aap_protobuf::service::media::sink::message::AudioStreamType::AUDIO_STREAM_TELEPHONY
+                && sink.audio_configs_size() == 1 && sink.audio_configs(0).sampling_rate() == 16000
+                && sink.audio_configs(0).number_of_bits() == 16 && sink.audio_configs(0).number_of_channels() == 1;
+          }
         }
       }
-      bool ok=response.IsInitialized()&&response.channels_size()==7&&ids.size()==7&&mic&&sensors&&inputOk&&audio==3&&video==1;
-      auto result=QJsonDocument(QJsonObject{{"valid",ok},{"channels",response.channels_size()},{"microphone_endpoint",mic},{"sensor_endpoints",sensors},{"vehicle_gps_advertised",gps},{"host_microphone_bridge",true}}).toJson(QJsonDocument::Compact);
+      bool ok=response.IsInitialized()&&response.channels_size()==10&&ids.size()==10&&mic&&sensors&&inputOk&&audio==4&&video==1&&phoneStatus&&mediaStatus&&telephony;
+      auto result=QJsonDocument(QJsonObject{{"valid",ok},{"channels",response.channels_size()},{"microphone_endpoint",mic},{"sensor_endpoints",sensors},{"vehicle_gps_advertised",gps},{"host_microphone_bridge",true},{"phone_status_endpoint",phoneStatus},{"media_status_endpoint",mediaStatus},{"telephony_endpoint",telephony}}).toJson(QJsonDocument::Compact);
       result.append('\n');::write(1,result.constData(),result.size());std::_Exit(ok?0:1);
     }
 
@@ -358,9 +362,9 @@ int main(int argc,char** argv){
     aasdk::usb::AccessoryModeQueryChainFactory chains(usb,io,query);
     auto config=std::make_shared<oa::configuration::Configuration>();
     auto input=std::make_shared<Input>(io);
-    // The Samsung completed discovery with the original seven channels.
+    // Calls and metadata are part of every session, including existing installations.
     Factory services(io,out,input,qgetenv("HLAUNCHER_NIGHT_MODE")=="1",
-                     qgetenv("HLAUNCHER_CAR_GPS")=="1",qgetenv("HLAUNCHER_AA_EXTENDED_SERVICES")=="1");
+                     qgetenv("HLAUNCHER_CAR_GPS")=="1");
     oa::service::AndroidAutoEntityFactory entities(io,config,services);
     auto hub=std::make_shared<aasdk::usb::USBHub>(usb,io,chains);
     auto enumerator=std::make_shared<aasdk::usb::ConnectedAccessoriesEnumerator>(usb,io,chains);

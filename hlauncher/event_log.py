@@ -1,4 +1,4 @@
-"""Production logs contain bounded errors; debug mode opts into traffic recording."""
+"""Bounded error logs; debug or inventory testing enables protocol recording."""
 from datetime import datetime, timezone
 import json
 from logging.handlers import RotatingFileHandler
@@ -15,6 +15,7 @@ class EventLog:
         self.path = (prefs or Preferences()).path
         self.folder = Path(folder) if folder else LOG_DIR
         self.lock = threading.RLock()
+        self.capture_enabled = None
         self.debug = False; self.checked = 0; self.handler = None; self.closed = False
         self.refresh(force=True)
 
@@ -25,7 +26,9 @@ class EventLog:
     def _refresh(self, force=False):
         if not force and time.monotonic()-self.checked < 1: return
         self.checked = time.monotonic()
-        debug = Preferences(self.path).data['debug_mode']
+        prefs = Preferences(self.path).data
+        debug = prefs['debug_mode']
+        capture = debug or prefs['vehicle_firmware_probe']
         changed = self.handler is None or debug != self.debug
         if changed:
             if self.handler: self.handler.close()
@@ -33,8 +36,10 @@ class EventLog:
             self.handler = RotatingFileHandler(self.folder/('debug.jsonl' if debug else 'errors.jsonl'),
                 maxBytes=4*1024*1024 if debug else 256*1024, backupCount=2, encoding='utf-8')
             self.debug = debug
-        if changed and debug and not self.protocols.recording: self.protocols.start()
-        if changed and not debug and self.protocols.recording: self.protocols.stop()
+        if capture != self.capture_enabled:
+            self.capture_enabled = capture
+            if capture and not self.protocols.recording: self.protocols.start()
+            if not capture and self.protocols.recording: self.protocols.stop()
 
     def __call__(self, **event):
         with self.lock:
