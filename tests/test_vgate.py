@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from hlauncher import obd_service, vgate
-from sdk.hlauncher_sdk.obd import vgate_values
+from sdk.hlauncher_sdk.obd import composite_snapshot, vgate_values
 
 
 def reply(read, data, rx=None):
@@ -28,6 +28,10 @@ class VgateReadings(unittest.TestCase):
                          {'current_a':-36.03, 'voltage_v':144, 'power_kw':-5.18832})
         data[34:36] = b'\0\0'
         self.assertEqual(vgate.readings(read, reply(read, data)), {'current_a':-36.03})
+        data[4:6] = (11645).to_bytes(2, 'big', signed=True)
+        data[34:36] = (2752).to_bytes(2, 'big')
+        self.assertEqual(vgate.readings(read, reply(read, data)),
+                         {'current_a':116.45, 'voltage_v':137.6, 'power_kw':16.02352})
 
     def test_requires_complete_isotp_from_the_selected_ecu(self):
         read = vgate.CVT
@@ -65,8 +69,8 @@ class VgatePolling(unittest.IsolatedAsyncioTestCase):
             return 'OK\r>'
 
         with tempfile.TemporaryDirectory() as folder:
-            source = Path(folder)/'hybrid.json'
-            with patch.dict('os.environ', HLAUNCHER_VGATE_AUTOCONNECT='1'), \
+            source = Path(folder)/'obd-vgate.json'
+            with patch.dict('os.environ', HLAUNCHER_VGATE_AUTOCONNECT='1', HLAUNCHER_RUNTIME_DIR=folder), \
                     patch.object(obd_service, 'VGATE_READINGS', source), \
                     patch.object(obd_service, 'VGATE_STATUS', Path(folder)/'status.json'):
                 service = obd_service.Service()
@@ -78,6 +82,11 @@ class VgatePolling(unittest.IsolatedAsyncioTestCase):
                         service.client.is_connected = False
                 with patch.object(obd_service, 'asyncio', SimpleNamespace(sleep=next_sample)):
                     await service.vgate_poll(SimpleNamespace(command=command))
+                last = published[-1]['power_kw']['monotonic']
+                composite = composite_snapshot(now=last + 4, allow_ble=False)
         self.assertEqual(published[0], published[1])
         self.assertEqual(published[1]['power_kw']['value'], 0)
+        for key, expected in (('current_a', 0), ('voltage_v', 144), ('power_kw', 0)):
+            row = composite.readings[key]
+            self.assertEqual((row.value, row.monotonic, row.age_seconds), (expected, last, 4))
         self.assertLessEqual(set(commands), vgate.COMMANDS)

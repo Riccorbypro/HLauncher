@@ -121,7 +121,14 @@ class Dashboard:
             for cx,cy,sx,sy in ((left,top,1,1),(right,top,-1,1),(left,bottom,1,-1),(right,bottom,-1,-1)):
                 d.line([(cx+sx*6,cy),(cx,cy),(cx,cy+sy*6)],fill=self.text,width=2)
 
-    def render(self,values,pressed=False,connected=True, *, sources=None,ages=None,intervals=None,now=None,hybrid=None):
+    def render_snapshot(self, snapshot, pressed=False, *, now=None):
+        if self.hybrid:
+            readings = {key: row.value for key, row in snapshot.readings.items()}
+            return self.render((), pressed, now=now, readings=readings)
+        return self.render(snapshot.gauge_values(), pressed, connected=snapshot.connected, now=now)
+
+    def render(self,values,pressed=False,connected=True, *, sources=None,ages=None,intervals=None,now=None,
+               hybrid=None,readings=None):
         now=time.monotonic() if now is None else now
         if self.hybrid:
             image = Image.new('RGB', (720, 480), getattr(self, 'colors', {}).get('background', '#09090d'))
@@ -142,7 +149,12 @@ class Dashboard:
         if not self.fullscreen or self.controls_visible:
             obd_hybrid.button(d, self.hybrid, panel, edge, text)
         if self.hybrid:
-            obd_hybrid.render(d, hybrid or {}, values, unit=getattr(self, 'temperature_unit', 'C'),
+            if readings is None:
+                # Adapt the original Fahrenheit dial list and separate Vgate values.
+                readings = dict(hybrid or {})
+                for key, value in zip(('coolant_c', 'intake_c'), (values[1], values[3])):
+                    readings[key] = (value - 32) * 5 / 9 if value is not None else None
+            obd_hybrid.render(d, readings, unit=getattr(self, 'temperature_unit', 'C'),
                               panel=panel, edge=edge, text=text, muted=muted)
             if not self.fullscreen or self.controls_visible:self.draw_fullscreen_button(d)
             return image if (self.w,self.h)==(720,480) else image.resize((self.w,self.h),Image.Resampling.LANCZOS)

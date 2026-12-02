@@ -24,9 +24,10 @@ join the Pi hotspot and choose **Support → Vgate Bluetooth** with Debug
 mode enabled. Close other OBD apps before connecting.
 
 The gauge feed requests six displayed fields across CAN IDs 0x17C, 0x320,
-0x324, 0x454, 0x12F85050 and 0x12F85150, with signal-specific masks. The
-launcher combines this feed with its VIN identity subscription and requests
-from any other active consumers. Leaving the dashboard drops the gauge feed.
+0x324, 0x454, 0x12F85050 and 0x12F85150, with signal-specific masks. While
+the dashboard is open, the launcher also requests its existing driving feed
+for vehicle speed and combines these with its VIN identity subscription and
+requests from other active consumers.
 
 Gauge mode targets a 100 ms interval (10 Hz). The requested interval does not
 establish the radio's achieved rate; received timestamps remain the evidence.
@@ -45,7 +46,16 @@ read-only in-memory snapshot over existing local IPC.
 
 The host handoff expires after one second without a heartbeat. Individual
 HondaLink samples expire after five seconds and clear on disconnect/session
-close. An older diagnostic snapshot never replaces a normal live gauge value.
+close. Vehicle speed uses the driving feed's two-second freshness window.
+An older diagnostic snapshot never replaces a normal live gauge value.
+
+`hlauncher_sdk.obd.composite_snapshot()` returns fresh readings by field name.
+Each reading includes its value, unit, source, sample timestamp, age and age
+limit. Available HondaLink sample intervals are included. Temperatures use °C
+and vehicle speed uses km/h. HondaLink takes priority per compatible field over
+optional generic BLE OBD. The bundled dashboard uses HondaLink and Vgate.
+`snapshot()` still supplies lists for the six original gauges in dial order,
+with temperatures in °F and an optional `hybrid` dictionary.
 
 ## Display
 

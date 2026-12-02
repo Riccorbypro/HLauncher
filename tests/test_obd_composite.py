@@ -1,0 +1,121 @@
+"""Offline contract and rendering checks for the composite OBD snapshot."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from sdk.hlauncher_sdk import obd
+
+
+def sample(value, at, **extra):
+    return dict(value=value, monotonic=at, **extra)
+
+
+def radio(at, **readings):
+    return dict(connected=True, monotonic=at, readings=readings)
+
+
+class CompositeOBD(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        folder = Path(directory.name)
+        self.vgate = folder / 'obd-vgate.json'
+        self.ble = folder / 'ble.json'
+        runtime = patch.dict('os.environ', HLAUNCHER_RUNTIME_DIR=str(folder))
+        runtime.start()
+        self.addCleanup(runtime.stop)
+
+    def write_vgate(self, **readings):
+        self.vgate.write_text(json.dumps(dict(readings=readings)))
+
+    def test_simultaneous_sources_preserve_zero_false_units_and_provenance(self):
+        self.write_vgate(current_a=sample(0, 99), voltage_v=sample(144, 99),
+                         power_kw=sample(0, 99), cvt_c=sample(65, 98))
+        data = obd.composite_snapshot(self.ble, 100, vehicle=radio(99.75,
+            rpm=sample(0, 99.5, interval_seconds=0.125), speed_kph=sample(0, 99.75),
+            coolant_c=sample(20, 99.75), intake_c=sample(30, 99.75), vtec=sample(False, 99.75)))
+        self.assertTrue(data.connected)
+        self.assertEqual(data.monotonic, 100)
+        self.assertEqual({key: (row.value, row.unit, row.source) for key, row in data.readings.items()}, {
+            'rpm': (0, 'rpm', 'HondaLink'), 'speed_kph': (0, 'km/h', 'HondaLink'),
+            'coolant_c': (20, '°C', 'HondaLink'), 'intake_c': (30, '°C', 'HondaLink'),
+            'vtec': (False, 'boolean', 'HondaLink'), 'current_a': (0, 'A', 'Vgate'),
+            'voltage_v': (144, 'V', 'Vgate'), 'power_kw': (0, 'kW', 'Vgate'),
+            'cvt_c': (65, '°C', 'Vgate'),
+        })
+        self.assertIs(data.readings['vtec'].value, False)
+        rpm = data.readings['rpm']
+        self.assertEqual((rpm.monotonic, rpm.age_seconds, rpm.interval_seconds), (99.5, 0.5, 0.125))
+        cvt = data.readings['cvt_c']
+        self.assertEqual((cvt.monotonic, cvt.age_seconds, cvt.max_age_seconds), (98, 2, 5))
+
+    def test_each_source_survives_the_other_disconnecting_or_aging_out(self):
+        self.write_vgate(current_a=sample(-36, 96), cvt_c=sample(0, 95))
+        honda = radio(99, rpm=sample(900, 99))
+        held = obd.composite_snapshot(self.ble, 100, vehicle=honda)
+        self.assertTrue(held.connected)
+        self.assertEqual(set(held.readings), {'current_a'})
+        unplugged = obd.composite_snapshot(self.ble, 100, vehicle=dict(honda, connected=False))
+        self.assertEqual(unplugged.readings, held.readings)
+        radio_only = obd.composite_snapshot(self.ble, 101, vehicle=radio(101, rpm=sample(900, 101)))
+        self.assertTrue(radio_only.connected)
+        self.assertEqual(set(radio_only.readings), {'rpm'})
+        self.vgate.unlink()
+        self.assertEqual(obd.composite_snapshot(self.ble, 101, vehicle=radio(101, rpm=sample(900, 101))), radio_only)
+        self.vgate.write_text('{broken')
+        self.assertEqual(obd.composite_snapshot(self.ble, 101, vehicle=radio(101, rpm=sample(900, 101))), radio_only)
+        self.assertFalse(obd.composite_snapshot(self.ble, 101).connected)
+
+    def test_fallback_is_per_field_with_legacy_arrays_and_fahrenheit(self):
+        self.ble.write_text(json.dumps(dict(state='connected', monotonic=100, readings={
+            'rpm': sample(950, 100), 'coolant': sample(194, 100), 'intake': sample(68, 100),
+        })))
+        self.write_vgate(cvt_c=sample(0, 100), current_a=sample(False, 100))
+        honda = radio(100, rpm=sample(0, 99, interval_seconds=0.2), coolant_c=None,
+                      intake_c=sample(29, 95), speed_kph=sample(20, 98),
+                      pedal_percent=sample(50, 101), baro_native=sample(1e309, 100),
+                      vtec=sample(0, 100))
+        data = obd.composite_snapshot(self.ble, 100, vehicle=honda)
+        self.assertEqual(data.readings['coolant_c'].value, 90)
+        self.assertEqual(data.readings['coolant_c'].source, 'BLE OBD')
+        self.assertEqual(data.readings['rpm'].source, 'HondaLink')
+        self.assertEqual(set(data.readings), {'rpm', 'coolant_c', 'intake_c', 'vtec', 'cvt_c'})
+        legacy = obd.snapshot(self.ble, 100, vehicle=honda, include_vgate=True)
+        self.assertEqual(legacy, dict(connected=True, values=[0, 194, None, 68, None, False],
+            sources=['HondaLink', 'BLE OBD', '', 'BLE OBD', '', 'HondaLink'],
+            ages=[1, 0, None, 0, None, 0], intervals=[0.2, None, None, None, None, None],
+            message='BLE OBD + HondaLink · live readings', hybrid={'cvt_c': 0}))
+        self.assertNotIn('hybrid', obd.snapshot(self.ble, 100, vehicle=honda))
+
+    def test_power_keeps_its_own_sample_and_is_never_rebuilt_from_held_fields(self):
+        self.write_vgate(current_a=sample(-36.03, 96), voltage_v=sample(144, 96),
+                         power_kw=sample(-5.18832, 96))
+        regen = obd.composite_snapshot(self.ble, 97).readings['power_kw']
+        self.assertEqual((regen.value, regen.monotonic), (-5.18832, 96))
+        self.write_vgate(current_a=sample(116.45, 99), voltage_v=sample(144, 96),
+                         power_kw=sample(-5.18832, 96))
+        data = obd.composite_snapshot(self.ble, 100)
+        self.assertEqual(data.readings['current_a'].value, 116.45)
+        self.assertEqual(data.readings['power_kw'].value, -5.18832)
+        self.assertEqual(data.readings['power_kw'].monotonic, 96)
+        self.assertNotIn('power_kw', obd.composite_snapshot(self.ble, 101).readings)
+        self.write_vgate(current_a=sample(116.45, 101), voltage_v=sample(137.6, 101))
+        self.assertNotIn('power_kw', obd.composite_snapshot(self.ble, 101).readings)
+
+    def test_hybrid_renderer_uses_named_values_from_both_sources(self):
+        from hlauncher.ui.obd_dashboard import Dashboard
+
+        self.write_vgate(current_a=sample(-36.03, 99), voltage_v=sample(144, 99),
+                         power_kw=sample(-5.18832, 99), cvt_c=sample(65, 99))
+        data = obd.composite_snapshot(self.ble, 100,
+            vehicle=radio(100, coolant_c=sample(20, 100), intake_c=sample(30, 100)))
+        dashboard = Dashboard(720, 480)
+        dashboard.hybrid = True
+        dashboard.temperature_unit = 'C'
+        with patch('PIL.ImageDraw.ImageDraw.text', autospec=True) as draw_text:
+            self.assertEqual(dashboard.render_snapshot(data).size, (720, 480))
+        text = [call.args[2] for call in draw_text.call_args_list]
+        for expected in ('-5.2', '-36.0', '144.0', '65', '20', '30'):
+            self.assertIn(expected, text)
