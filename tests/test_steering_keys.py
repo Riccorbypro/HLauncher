@@ -13,8 +13,18 @@ class SteeringKeyTests(unittest.TestCase):
             value=decode_key(bytes.fromhex(raw))
             self.assertEqual((value['key'],value['control'],value['action']), (key,control,'event'))
             self.assertEqual(value['payload'],raw)
-        for raw in ('','0006','00060000','010600','000601','000a00','000200'):
+        for raw in ('','0006','00060000','010600','000602','000a00','000200'):
             self.assertIsNone(decode_key(bytes.fromhex(raw)))
+
+    def test_ipa_navigation_keys_and_long_actions_keep_raw_bytes(self):
+        for code, key in ((3, 'select'), (4, 'menu'), (5, 'back'), (6, 'up'),
+                          (7, 'down'), (8, 'left'), (9, 'right')):
+            for detail in (0, 1):
+                body = bytes((0, code, detail))
+                decoded = decode_key(body)
+                self.assertEqual(decoded['key'], key)
+                self.assertEqual(decoded['action'], 'long' if detail else 'event')
+                self.assertEqual(decoded['payload'], body.hex())
 
     def test_authenticated_wire_decode_is_fragment_safe_and_adds_no_application_reply(self):
         raw=packet(bytes.fromhex('004200220101')+frame(0x41,bytes.fromhex('000600')))
@@ -33,7 +43,7 @@ class SteeringKeyTests(unittest.TestCase):
         view=SteeringDiagnostics();view.observe(dict(state='honda_steering_mode',mode=1))
         view.observe(dict(state='honda_frame',message=0x41,payload='000600'))
         view.observe(dict(state='honda_steering_key',**decode_key(bytes.fromhex('000600'))))
-        view.observe(dict(state='honda_frame',message=0x41,payload='000601'))
+        view.observe(dict(state='honda_frame',message=0x41,payload='000602'))
         data=view.snapshot()
         self.assertEqual(data['inputs'],1)
         self.assertEqual(len(data['events']),3)

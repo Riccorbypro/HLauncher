@@ -14,11 +14,13 @@ class SteeringDiagnostics:
         self.mode_at = None
         self.mode_reports = self.mode_changes = self.inputs = 0
         self.can = {}
+        self.keys = {}
         self.connected = False
 
     def reset(self, connected=False, at=None):
         self.mode = self.mode_at = None
         self.can.clear()
+        self.keys.clear()
         self.connected = connected
         # Keep history for offline inspection, but explicitly end its connection.
         self.add('Connection opened' if connected else 'Connection closed', 'link', '', at)
@@ -32,6 +34,7 @@ class SteeringDiagnostics:
     def clear(self):
         # This clears the test view only, never recorded evidence or live mode.
         self.events.clear()
+        self.keys.clear()
         self.mode_reports = self.mode_changes = self.inputs = 0
 
     def observe(self, event):
@@ -48,7 +51,11 @@ class SteeringDiagnostics:
             self.add('Mode: ' + mode_label(self.mode), 'HondaLink C1', f'00 01 64 {self.mode:02X}', at)
         elif state == 'honda_steering_key':
             self.inputs += 1
-            self.add(f"{event['key'].capitalize()} ({event['control']}) / event",
+            key = event['key']
+            self.keys[key] = dict(key=key, control=event['control'], action=event['action'],
+                                  raw=event['payload'].upper(), at=at,
+                                  count=self.keys.get(key, {}).get('count', 0)+1)
+            self.add(f"{key.capitalize()} ({event['control']}) / {event['action']}",
                      'Honda app key', event['payload'].upper(), at)
         elif state == 'iap_remote_button':
             self.inputs += 1
@@ -99,4 +106,5 @@ class SteeringDiagnostics:
                     mode_age=None if self.mode_at is None else max(0, now-self.mode_at),
                     mode_reports=self.mode_reports, mode_changes=self.mode_changes, inputs=self.inputs,
                     events=[aged(row) for row in self.events],
+                    keys={key: aged(row) for key, row in self.keys.items()},
                     can=[aged(row) for row in self.can.values()])

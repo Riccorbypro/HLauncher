@@ -4,12 +4,13 @@ from types import SimpleNamespace
 import json
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 from hlauncher.steering_diagnostics import SteeringDiagnostics
 from hlauncher.protocol_diagnostics import ProtocolDiagnostics
 from hlauncher.ui.controls import Page
 from hlauncher.ui.steering import draw
+from hlauncher.protocol.steering import decode_key
 
 
 class SteeringTests(unittest.TestCase):
@@ -70,15 +71,20 @@ class SteeringTests(unittest.TestCase):
             monitor.start()
             monitor.observe(dict(state='honda_steering_mode',session=1,mode=1))
             monitor.observe(dict(state='iap_remote_button',button='next',action='down'))
+            monitor.observe(dict(state='honda_steering_key', **decode_key(bytes.fromhex('000401'))))
             monitor.clear_steering()
             state=monitor.snapshot()
             self.assertTrue(state['recording'])
             self.assertEqual(state['steering']['events'],[])
+            self.assertEqual(state['steering']['keys'],{})
             self.assertEqual(state['steering']['mode'],1)
             monitor.close()
             events=[json.loads(line) for p in Path(folder).glob('protocol-*.jsonl') for line in p.read_text().splitlines()]
             self.assertTrue(any(e['state']=='iap_remote_button' for e in events))
             self.assertTrue(any(e['state']=='honda_steering_mode' for e in events))
+            keys = [e for e in events if e['state'] == 'honda_steering_key']
+            self.assertEqual([(e['key'], e['action'], e['payload']) for e in keys],
+                             [('menu', 'long', '000401')])
 
     def test_full_diagnostic_navigation_and_marker_clear_actions(self):
         from hlauncher.config import Preferences
@@ -105,19 +111,30 @@ class SteeringTests(unittest.TestCase):
             finally:
                 ui.close()
 
-    def test_render_waiting_history_and_expired_selection(self):
-        ui=SimpleNamespace(steering_event_id=None,steering_select_event=Mock(),list_offsets={},
-                           press=None,pressed_box=None,mode='protocol_tests')
-        view=SteeringDiagnostics()
-        page=Page('Steering test',None,'Red',(720,480))
-        draw(ui,page,dict(steering=view.snapshot()))
-        view.observe(dict(state='honda_steering_mode',mode=1))
-        view.observe(dict(state='iap_remote_button',button='next',action='down'))
-        data=view.snapshot()
-        draw(ui,page,dict(steering=data))
-        ui.steering_event_id=data['events'][0]['sequence']
-        with patch.object(page,'text',wraps=page.text) as text:
-            draw(ui,page,dict(steering=data))
-            self.assertTrue(any('next / down' in str(c.args[1]) for c in text.call_args_list))
+    def test_key_pulses_expire_counts_persist_and_tiles_cannot_send(self):
+        view = SteeringDiagnostics()
+        ui = SimpleNamespace()
+        page = Page('Steering test', None, 'Red', (720, 480))
+        actions = list(page.actions)
+        draw(ui, page, dict(steering=view.snapshot(10)))
+        for at, raw in ((10, '000600'), (10.2, '000601'), (10.3, '000500')):
+            view.observe(dict(state='honda_steering_key', monotonic=at,
+                              **decode_key(bytes.fromhex(raw))))
+        data = view.snapshot(10.4)
+        self.assertEqual(data['keys']['up']['count'], 2)
+        self.assertEqual(data['keys']['up']['action'], 'long')
+        self.assertEqual(data['keys']['back']['raw'], '000500')
+        with patch.object(page.draw, 'rounded_rectangle', wraps=page.draw.rounded_rectangle) as rect:
+            draw(ui, page, dict(steering=data))
+            self.assertEqual(sum(c.kwargs.get('width') == 3 for c in rect.call_args_list), 2)
+        with patch.object(page.draw, 'rounded_rectangle', wraps=page.draw.rounded_rectangle) as rect:
+            draw(ui, page, dict(steering=view.snapshot(12)))
+            self.assertFalse(any(c.kwargs.get('width') == 3 for c in rect.call_args_list))
+        self.assertEqual(page.actions, actions)
+        self.assertEqual(view.snapshot(12)['keys']['up']['count'], 2)
+        view.reset(False, 12)
+        self.assertEqual(view.snapshot(12)['keys'], {})
+        view.observe(dict(state='honda_steering_key', monotonic=13,
+                          **decode_key(bytes.fromhex('000400'))))
         view.clear()
-        draw(ui,page,dict(steering=view.snapshot()))
+        self.assertEqual(view.snapshot(13)['keys'], {})
