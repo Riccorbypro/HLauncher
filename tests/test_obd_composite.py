@@ -104,21 +104,35 @@ class CompositeOBD(unittest.TestCase):
         self.write_vgate(current_a=sample(116.45, 101), voltage_v=sample(137.6, 101))
         self.assertNotIn('power_kw', obd.composite_snapshot(self.ble, 101).readings)
 
-    def test_hybrid_renderer_uses_named_values_from_both_sources(self):
+    def test_combined_renderer_shows_both_sources_and_keeps_missing_values_distinct_from_zero(self):
         from hlauncher.ui.obd_dashboard import Dashboard
 
-        self.write_vgate(current_a=sample(-36.03, 99), voltage_v=sample(144, 99),
-                         power_kw=sample(-5.18832, 99), cvt_c=sample(65, 99))
-        data = obd.composite_snapshot(self.ble, 100,
-            vehicle=radio(100, coolant_c=sample(20, 100), intake_c=sample(30, 100)))
+        self.write_vgate(voltage_v=sample(144, 99), power_kw=sample(-3.7, 99),
+                         cvt_c=sample(71, 99), soc_percent=sample(0, 99))
+        data = obd.composite_snapshot(self.ble, 100, vehicle=radio(100,
+            coolant_c=sample(87, 100), intake_c=sample(36, 100),
+            rpm=sample(3600, 100), speed_kph=sample(0, 100), pedal_percent=sample(0, 100)))
         dashboard = Dashboard(720, 480)
-        dashboard.hybrid = True
         dashboard.temperature_unit = 'C'
         with patch('PIL.ImageDraw.ImageDraw.text', autospec=True) as draw_text:
             self.assertEqual(dashboard.render_snapshot(data).size, (720, 480))
         text = [call.args[2] for call in draw_text.call_args_list]
-        for expected in ('-5.2', '-36.0', '144.0', '65', '20', '30'):
-            self.assertIn(expected, text)
+        for expected in ('−3.7', '144.0 V', '71', '87', '36', '3600', '0', '0%', 'Unavailable'):
+            with self.subTest(label=expected):
+                self.assertIn(expected, text)
+
+    def test_charge_and_the_acceleration_pair_expire_independently(self):
+        self.write_vgate(soc_percent=sample(0, 96))
+        vehicle = radio(100, accel_x_g=sample(-0.34, 99), accel_y_g=sample(-0.2, 99))
+        data = obd.composite_snapshot(self.ble, 100, vehicle=vehicle)
+        self.assertEqual((data.readings['soc_percent'].value, data.readings['soc_percent'].unit), (0, '%'))
+        self.assertEqual((data.readings['accel_x_g'].unit, data.readings['accel_y_g'].monotonic), ('g', 99))
+        older = obd.composite_snapshot(self.ble, 100.5, vehicle=vehicle)
+        self.assertEqual(set(older.readings), {'soc_percent'})
+        self.write_vgate(soc_percent=sample(100.1, 101))
+        self.assertFalse(obd.composite_snapshot(self.ble, 101, vehicle=vehicle).readings)
+        mixed = radio(101, accel_x_g=sample(0.1, 100), accel_y_g=sample(0.2, 101))
+        self.assertFalse(obd.composite_snapshot(self.ble, 101, vehicle=mixed).readings)
 
     def test_vgate_engine_fields_age_independently_and_keep_their_meaning(self):
         self.write_vgate(oil_temp_c=sample(0, 96), vtec_pressure_switch=sample(True, 95),

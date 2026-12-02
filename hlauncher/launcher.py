@@ -1494,6 +1494,21 @@ class Launcher:
             self.event(state='settings_save_failed', error=str(exc))
         self.draw()
 
+    def cycle_obd_accel_history(self):
+        self._cycle_obd_history('accel')
+
+    def cycle_obd_battery_history(self):
+        self._cycle_obd_history('battery')
+
+    def _cycle_obd_history(self, kind):
+        try:
+            self.prefs.cycle_obd_history(kind)
+            self.banner = ''
+        except OSError as exc:
+            self.banner = 'Could not save OBD history'
+            self.event(state='settings_save_failed', error=str(exc))
+        self.draw()
+
     def cycle_default(self):
         choices = [None] + [m.id for m in self.home_manifests() if m.id != 'obd']
         old = self.prefs.data["default_plugin"]

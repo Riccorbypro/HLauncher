@@ -22,6 +22,9 @@ PREFIXES = ('iap_', 'honda_', 'radio_control_', 'radio_button', 'projection_',
 TRANSPORT = {'rx','protocol_tx','connected','closed','released','registered','socket_error','tx_error'}
 SETUP_BRAKE_MAX_AGE = 6
 SPEED_MAX_AGE = 2
+ACCEL_FIELDS = {146: 'accel_x_g', 149: 'accel_y_g'}
+ACCEL_FAULT_IDS = (147, 148, 150, 151, 164, 166)
+STANDARD_GRAVITY = 9.80665
 
 
 class ProtocolDiagnostics:
@@ -298,10 +301,24 @@ class ProtocolDiagnostics:
         with self.lock:
             names={44:'rpm',40:'coolant_c',167:'pedal_percent',1002:'intake_c',12:'baro_native',
                    1003:'vtec',152:'speed_kph'}
-            rows=self.vehicle.signals.snapshot(now,names.keys())
-            readings={names[row['api_id']]:dict(value=row['value'],monotonic=row['at'],
-                interval_seconds=row['interval_seconds'],samples=row['samples'])
-                for row in rows if row['received']}
+            rows = self.vehicle.signals.snapshot(now, (*names, *ACCEL_FIELDS, *ACCEL_FAULT_IDS))
+            live = {row['api_id']: row for row in rows if row['received']}
+            # All values and validity bits must come from the same VSA 0x91 record.
+            x = live.get(146)
+            if x and all(api in live and live[api]['at'] == x['at'] and
+                         live[api]['session'] == x['session'] for api in (149, *ACCEL_FAULT_IDS)):
+                if not any(live[api]['value'] for api in ACCEL_FAULT_IDS):
+                    names.update(ACCEL_FIELDS)
+            readings = {}
+            for api, name in names.items():
+                if row := live.get(api):
+                    value = row['value']
+                    if api in ACCEL_FIELDS:
+                        # CarHome native lateral is right-positive, longitudinal is braking-positive.
+                        # The dashboard axes are positive right/up, so right turns/acceleration plot left/down.
+                        value = (-value if api == 146 else value) / STANDARD_GRAVITY
+                    readings[name] = dict(value=value, monotonic=row['at'],
+                                          interval_seconds=row['interval_seconds'], samples=row['samples'])
             return dict(connected=self.connected,monotonic=now,readings=readings)
 
     def projection_speed(self, now):

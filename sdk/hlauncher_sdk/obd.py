@@ -10,11 +10,14 @@ KEYS = ('rpm', 'coolant', 'pedal_percent', 'intake', 'baro_native', 'vtec')
 GAUGE_FIELDS = ('rpm', 'coolant_c', 'pedal_percent', 'intake_c', 'baro_native', 'vtec')
 VGATE_FIELDS = ('current_a', 'voltage_v', 'power_kw', 'cvt_c')
 VGATE_ENGINE_FIELDS = ('oil_temp_c', 'vtec_pressure_switch', 'vtec_solenoid_command')
+ACCEL_FIELDS = ('accel_x_g', 'accel_y_g')
+AGE_LIMITS = {'speed_kph': 2, **dict.fromkeys(ACCEL_FIELDS, 1.5)}
 VGATE_HOLD_SECONDS = 5
 UNITS = {
     'rpm': 'rpm', 'coolant_c': '°C', 'pedal_percent': '%', 'intake_c': '°C',
     'baro_native': 'native', 'vtec': 'boolean', 'speed_kph': 'km/h',
-    'current_a': 'A', 'voltage_v': 'V', 'power_kw': 'kW', 'cvt_c': '°C',
+    'current_a': 'A', 'voltage_v': 'V', 'power_kw': 'kW', 'cvt_c': '°C', 'soc_percent': '%',
+    **dict.fromkeys(ACCEL_FIELDS, 'g'),
     'oil_temp_c': '°C', 'vtec_pressure_switch': 'boolean', 'vtec_solenoid_command': 'boolean',
 }
 
@@ -102,7 +105,7 @@ def _samples(state, now, source, fields, *, hold=5) -> dict[str, Reading]:
         if not isinstance(row, dict):
             continue
         value, sampled = row.get('value'), row.get('monotonic')
-        max_age = 2 if field == 'speed_kph' else hold
+        max_age = AGE_LIMITS.get(field, hold)
         age = _age(now, sampled, max_age)
         if age is None:
             continue
@@ -113,7 +116,11 @@ def _samples(state, now, source, fields, *, hold=5) -> dict[str, Reading]:
         elif UNITS[field] == 'boolean':
             if type(value) is not bool:
                 continue
-        elif not finite(value) or (field == 'speed_kph' and not 0 <= value <= 400):
+        elif not finite(value):
+            continue
+        if field == 'speed_kph' and not 0 <= value <= 400:
+            continue
+        if field == 'soc_percent' and not 0 <= value <= 100:
             continue
         if name in ('coolant', 'intake'):
             value = (value - 32) * 5 / 9
@@ -126,7 +133,7 @@ def _samples(state, now, source, fields, *, hold=5) -> dict[str, Reading]:
 def _vgate_samples(state, now) -> dict[str, Reading]:
     # The reader publishes power only for a validated same-reply current/voltage
     # pair. It ages independently, including through later current-only replies.
-    fields = (*VGATE_FIELDS, *VGATE_ENGINE_FIELDS)
+    fields = (*VGATE_FIELDS, *VGATE_ENGINE_FIELDS, 'soc_percent')
     return _samples(state, now, 'Vgate', zip(fields, fields), hold=VGATE_HOLD_SECONDS)
 
 
@@ -150,8 +157,12 @@ def composite_snapshot(path=None, now=None, *, vehicle=None, allow_ble=True,
     if ble_connected:
         readings.update(_samples(ble, now, 'BLE OBD', zip(KEYS, GAUGE_FIELDS)))
     if radio_connected:
-        fields = (*GAUGE_FIELDS, 'speed_kph')
+        fields = (*GAUGE_FIELDS, 'speed_kph', *ACCEL_FIELDS)
         readings.update(_samples(vehicle, now, 'HondaLink', zip(fields, fields)))
+        x, y = (readings.get(key) for key in ACCEL_FIELDS)
+        if x is None or y is None or x.monotonic != y.monotonic:
+            for key in ACCEL_FIELDS:
+                readings.pop(key, None)
     return CompositeSnapshot(now, readings, radio_connected or ble_connected)
 
 

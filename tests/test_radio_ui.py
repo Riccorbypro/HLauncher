@@ -326,6 +326,23 @@ class RadioUI(unittest.TestCase):
                 next(action for _, action in ui.actions if action == ui.toggle_obd_temperature_unit)()
                 self.assertEqual(Preferences(ui.prefs.path).obd_temperature_unit, unit)
 
+    def test_obd_history_controls_keep_auto_and_custom_durations_independent(self):
+        ui = self.ui
+        ui.plugin_detail('obd')
+        self.assertEqual((ui.prefs.obd_accel_history_seconds, ui.prefs.obd_battery_history_seconds), (15, 60))
+
+        def tap(target):
+            next(action for _, action in ui.actions if action == target)()
+
+        tap(ui.cycle_obd_accel_history)
+        saved = Preferences(ui.prefs.path)
+        self.assertEqual((saved.obd_accel_history_seconds, saved.obd_battery_history_seconds), (20, 80))
+        tap(ui.cycle_obd_battery_history)
+        tap(ui.cycle_obd_accel_history)
+        saved = Preferences(ui.prefs.path)
+        self.assertEqual((saved.obd_accel_history_seconds, saved.obd_battery_history_seconds), (30, 15))
+        self.assertFalse(saved.obd_battery_history_auto)
+
     def test_network_sampling_prefers_lan_and_handles_missing_wifi(self):
         def run(args,**kwargs):
             return SimpleNamespace(stdout='192.168.4.1/24' if args[-1]=='wlan0' else '192.168.68.20/24')

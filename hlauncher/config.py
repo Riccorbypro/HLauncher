@@ -41,6 +41,12 @@ def serial_number():
 SAFETY_NOTICE_VERSION = 3
 CARPLAY_FRAME_RATES = (30, 60)
 WIFI_POWER_MODES = ('on', 'off', 'sleep')
+OBD_ACCEL_HISTORY_CHOICES = (5, 10, 15, 20, 30)
+OBD_BATTERY_HISTORY_CHOICES = (None, 15, 30, 60, 90, 120, 180)
+OBD_HISTORY_OPTIONS = {
+    'accel': OBD_ACCEL_HISTORY_CHOICES,
+    'battery': OBD_BATTERY_HISTORY_CHOICES,
+}
 
 
 def tile_color_values(name):
@@ -60,6 +66,7 @@ class Preferences:
                      "wifi_delay_boot": True, "vehicle_model": "auto", "vehicle_model_vin": None,
                      "layout_theme": "oem", "vehicle_hidden": [], "include_beta_updates": False, "development_branch": "develop", "source_updates": False,
                      "home_pages": [], "carplay_fps": CARPLAY_FRAME_RATES[0], "obd_temperature_unit": "C",
+                     "obd_accel_history": 15, "obd_battery_history": None,
                      "projection_auto_launch": False, "startup_update_checks": True,
                      "carplay_auto_night": True, "android_auto_auto_night": True,
                      "carplay_car_gps": False, "android_auto_car_gps": False}
@@ -111,6 +118,11 @@ class Preferences:
             unit = loaded.get('obd_temperature_unit')
             if unit in ('C', 'F'):
                 self.data['obd_temperature_unit'] = unit
+            for kind, options in OBD_HISTORY_OPTIONS.items():
+                key = f'obd_{kind}_history'
+                duration = loaded.get(key)
+                if type(duration) is int and duration in options:
+                    self.data[key] = duration
             for key in ('carplay_auto_night', 'android_auto_auto_night',
                         'carplay_car_gps', 'android_auto_car_gps'):
                 if type(loaded.get(key)) is bool:
@@ -304,6 +316,30 @@ class Preferences:
             self.save(force=('obd_temperature_unit',))
         except OSError:
             self.data['obd_temperature_unit'] = previous
+            raise
+
+    @property
+    def obd_accel_history_seconds(self) -> int:
+        return self.data['obd_accel_history']
+
+    @property
+    def obd_battery_history_auto(self) -> bool:
+        return self.data['obd_battery_history'] is None
+
+    @property
+    def obd_battery_history_seconds(self) -> int:
+        custom = self.data['obd_battery_history']
+        return 4 * self.obd_accel_history_seconds if custom is None else custom
+
+    def cycle_obd_history(self, kind: str) -> None:
+        key = f'obd_{kind}_history'
+        choices = OBD_HISTORY_OPTIONS[kind]
+        previous = self.data[key]
+        self.data[key] = choices[(choices.index(previous) + 1) % len(choices)]
+        try:
+            self.save(force=(key,))
+        except OSError:
+            self.data[key] = previous
             raise
 
     def auto_night(self, plugin_id):

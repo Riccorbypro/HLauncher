@@ -335,6 +335,11 @@ def plugin_detail(ui):
     elif manifest.id == 'obd':
         rows.append(Row('Choose Temperature Unit', ui.toggle_obd_temperature_unit,
                         value=f'°{ui.prefs.obd_temperature_unit}'))
+        rows.append(Row('Accelerometer history', ui.cycle_obd_accel_history,
+                        value=f'{ui.prefs.obd_accel_history_seconds} s'))
+        auto = 'Auto · ' if ui.prefs.obd_battery_history_auto else ''
+        rows.append(Row('Battery history', ui.cycle_obd_battery_history,
+                        value=f'{auto}{ui.prefs.obd_battery_history_seconds} s'))
     elif manifest.keep_alive and manifest.id!='android-auto':
         rows.append(Row('Run in background',lambda:ui.toggle_background(manifest.id),toggle=ui.prefs.background_enabled(manifest)))
     if manifest.id in ('carplay', 'android-auto'):
@@ -342,11 +347,12 @@ def plugin_detail(ui):
                         toggle=ui.prefs.auto_night(manifest.id)))
         rows.append(Row('Use car built-in GPS', lambda: ui.toggle_car_gps(manifest.id),
                         toggle=ui.prefs.car_gps(manifest.id)))
-    if settings_menu(ui, manifest.name, ui.plugin_settings, row_items(rows), footer=ui.banner):
+    message = ui.banner or ('Auto uses 4× accelerometer history' if manifest.id == 'obd' else '')
+    if settings_menu(ui, manifest.name, ui.plugin_settings, row_items(rows), footer=message):
         return
     p=page_for(ui,manifest.name,ui.plugin_settings)
     draw_rows(ui,p,rows,key='plugin:'+manifest.id)
-    p.notice(ui.banner)
+    p.notice(message)
     present(ui,p)
 
 

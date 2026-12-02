@@ -117,6 +117,35 @@ class Protocol(unittest.TestCase):
             self.assertFalse(monitor.gauge_snapshot()['readings'])
             monitor.close()
 
+    def test_actual_vsa_frame_becomes_an_aligned_pair_and_faults_hide_both_axes(self):
+        from hlauncher.protocol_diagnostics import ProtocolDiagnostics
+        from hlauncher.protocol.vehicle_can import decode_records
+        from test_vehicle_can import can_data
+        # From the December 2 CR-Z drive, with the right signal active.
+        frame = bytes.fromhex('a267c951fe00003a')
+        ids = (146, 147, 148, 149, 150, 151, 164, 166)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            monitor = ProtocolDiagnostics(tmp)
+            self.addCleanup(monitor.close)
+            monitor.observe(dict(state='connected', uuid='00000000-deca-fade-deca-deafdecacafe'))
+
+            def send(raw, api_ids=ids):
+                monitor.observe(dict(state='honda_can_data', session=257, data_type=0,
+                                     records=decode_records(can_data([(0x91, raw)]), api_ids=api_ids)))
+                return monitor.gauge_snapshot()['readings']
+
+            rows = send(frame)
+            x, y = rows['accel_x_g'], rows['accel_y_g']
+            self.assertAlmostEqual(x['value'], -0.410, places=3)
+            self.assertAlmostEqual(y['value'], -0.010, places=3)
+            self.assertEqual(x['monotonic'], y['monotonic'])
+            for data, fields in ((frame, ids[:-1]), ((int.from_bytes(frame, 'big') | 1 << 12).to_bytes(8, 'big'), ids)):
+                with self.subTest(frame=data.hex(), fields=fields):
+                    rows = send(data, fields)
+                    self.assertNotIn('accel_x_g', rows)
+                    self.assertNotIn('accel_y_g', rows)
+
     def test_radio_heartbeat_is_fail_closed(self):
         with tempfile.TemporaryDirectory() as tmp,patch.object(service,'FOLDER',Path(tmp)):
             path=Path(tmp)/'radio.json'
@@ -211,67 +240,71 @@ class Lifecycle(unittest.IsolatedAsyncioTestCase):
 
 
 class DashboardUI(unittest.TestCase):
-    def test_persisted_temperature_units_apply_to_both_dials_in_normal_and_fullscreen(self):
-        from hlauncher.ui.obd_dashboard import Dashboard
+    @staticmethod
+    def snapshot(now, **values):
+        from sdk.hlauncher_sdk.obd import CompositeSnapshot, Reading
+        return CompositeSnapshot(now, {key: Reading(value, '', 'test input', now, 0, 5)
+                                      for key, value in values.items()}, bool(values))
+
+    def test_persisted_temperature_units_apply_to_all_dials_in_normal_and_fullscreen(self):
+        from hlauncher.ui.obd_dashboard import Dashboard, TEMP_DIALS
 
         with tempfile.TemporaryDirectory() as tmp, patch('hlauncher.config.STATE_DIR', Path(tmp)):
-            for saved, coolant, intake, unit in (({}, '90', '20', '°C'),
-                    ({'obd_temperature_unit': 'F'}, '194', '68', '°F')):
+            for saved, expected, unit in (({}, ('71', '90', '20'), '°C'),
+                    ({'obd_temperature_unit': 'F'}, ('160', '194', '68'), '°F')):
                 (Path(tmp) / 'settings.json').write_text(json.dumps(saved))
                 dashboard = Dashboard(720, 480)
+                data = self.snapshot(1, cvt_c=71, coolant_c=90, intake_c=20)
                 for fullscreen in (False, True):
                     with self.subTest(unit=unit, fullscreen=fullscreen):
                         dashboard.fullscreen = fullscreen
                         with patch('PIL.ImageDraw.ImageDraw.text', autospec=True) as draw_text:
-                            dashboard.render([2400, 194, 25, 68, 760, True], now=1)
+                            dashboard.render_snapshot(data)
                         text = {call.args[1]: call.args[2] for call in draw_text.call_args_list}
-                        for index, expected in ((1, coolant), (3, intake)):
-                            x, y, _ = (dashboard.fullscreen_centers if fullscreen else dashboard.centers)[index]
-                            self.assertEqual(text[x, y - 9], expected)
-                            self.assertEqual(text[x, y + 24], unit)
-                        self.assertEqual(dashboard.needle_values[1], 194)
-                        self.assertEqual(dashboard.needle_values[3], 68)
+                        for dial, number in zip(TEMP_DIALS[fullscreen], expected):
+                            self.assertEqual(text[dial.x, dial.y - 4], number)
+                            self.assertEqual(text[dial.x, dial.y + 15], unit)
+                        self.assertEqual(dashboard.needle_values, {'cvt_c': 71, 'coolant_c': 90, 'intake_c': 20})
 
     def test_needle_eases_quickly_while_numbers_remain_received_values(self):
         from hlauncher.ui.obd_dashboard import Dashboard
-        d=Dashboard(720,480)
-        d.render([0,68,None,None,None,None],now=1)
-        d.render([2000,168,None,None,None,None],now=1.05)
-        self.assertTrue(0<d.needle_values[0]<2000)
-        self.assertGreater(d.needle_values[0],1600)
-        self.assertLess((d.needle_values[1]-68)/100,d.needle_values[0]/2000)
-        for i in range(1,7):d.render([2000,68,None,None,None,None],now=1.05+i*.05)
-        self.assertGreater(d.needle_values[0],1950)
-        d.render([None]*6,now=1.5)
-        self.assertEqual(d.needle_values,[None]*6)
+        dashboard = Dashboard(720, 480)
+        dashboard.render_snapshot(self.snapshot(1, rpm=0, coolant_c=20))
+        with patch('PIL.ImageDraw.ImageDraw.text', autospec=True) as draw_text:
+            dashboard.render_snapshot(self.snapshot(1.05, rpm=2000, coolant_c=80))
+        self.assertIn('2000', [call.args[2] for call in draw_text.call_args_list])
+        self.assertTrue(1600 < dashboard.needle_values['rpm'] < 2000)
+        self.assertLess((dashboard.needle_values['coolant_c'] - 20) / 60,
+                        dashboard.needle_values['rpm'] / 2000)
+        dashboard.render_snapshot(self.snapshot(1.5))
+        self.assertEqual(dashboard.needle_values, {})
 
     def test_fullscreen_tap_reveals_exit_and_minimize_restores_header(self):
         from hlauncher.ui.obd_dashboard import Dashboard
         from PIL import ImageChops
-        d=Dashboard(720,480)
-        normal=d.render([0,68,None,None,None,None],now=10)
-        self.assertGreater(d.centers[0][2],54)
-        d.touch('down',(680,25),10)
-        self.assertEqual(d.touch('up',(680,25),10.1),'expand')
-        self.assertTrue(d.fullscreen)
-        self.assertGreater(d.fullscreen_centers[0][2],d.centers[0][2])
-        hidden=d.render([0,68,None,None,None,None],now=11)
-        self.assertEqual(hidden.getpixel((10,10)),(9,9,13))
-        d.touch('down',(360,240),11);d.touch('up',(360,240),11.1)
-        revealed=d.render([0,68,None,None,None,None],now=12)
-        self.assertIsNotNone(ImageChops.difference(hidden,revealed).getbbox())
-        self.assertIsNone(ImageChops.difference(revealed,d.render([0,68,None,None,None,None],now=16)).getbbox())
-        d.touch('down',(360,240),16);d.touch('up',(360,240),16.1)
-        self.assertIsNone(ImageChops.difference(hidden,d.render([0,68,None,None,None,None],now=16.2)).getbbox())
-        d.touch('down',(20,25),17)
-        self.assertEqual(d.touch('up',(20,25),17.1),'reveal')  # hidden Back cannot exit the plugin
-        d.touch('down',(680,25),18)
-        self.assertEqual(d.touch('up',(680,25),18.1),'minimize')
-        self.assertFalse(d.fullscreen)
-        with patch('hlauncher.ui.obd_dashboard.time.strftime',return_value='fixed'):
-            a=d.render([0,68,None,None,None,None],now=19)
-            b=d.render([0,68,None,None,None,None],now=19,sources=['HondaLink']*6,ages=[1]*6,intervals=[1]*6)
-            self.assertIsNone(ImageChops.difference(a,b).getbbox())  # removed text stays removed
+        dashboard = Dashboard(720, 480)
+        normal = dashboard.render_snapshot(self.snapshot(10, rpm=0, coolant_c=20))
+        dashboard.touch('down', (680, 25))
+        self.assertEqual(dashboard.touch('up', (680, 25)), 'expand')
+        self.assertTrue(dashboard.fullscreen)
+        hidden = dashboard.render_snapshot(self.snapshot(11, rpm=0, coolant_c=20))
+        self.assertEqual(hidden.getpixel((10, 10)), (9, 9, 13))
+        self.assertNotEqual(hidden.getpixel((10, 10)), normal.getpixel((10, 10)))
+        dashboard.touch('down', (360, 240))
+        dashboard.touch('up', (360, 240))
+        revealed = dashboard.render_snapshot(self.snapshot(12, rpm=0, coolant_c=20))
+        self.assertIsNotNone(ImageChops.difference(hidden, revealed).getbbox())
+        later = dashboard.render_snapshot(self.snapshot(16, rpm=0, coolant_c=20))
+        self.assertIsNone(ImageChops.difference(revealed, later).getbbox())
+        dashboard.touch('down', (360, 240))
+        dashboard.touch('up', (360, 240))
+        self.assertIsNone(ImageChops.difference(
+            hidden, dashboard.render_snapshot(self.snapshot(16.2, rpm=0, coolant_c=20))).getbbox())
+        dashboard.touch('down', (20, 25))
+        self.assertEqual(dashboard.touch('up', (20, 25)), 'reveal')  # Hidden Back can't exit.
+        dashboard.touch('down', (680, 25))
+        self.assertEqual(dashboard.touch('up', (680, 25)), 'minimize')
+        self.assertFalse(dashboard.fullscreen)
 
     def test_scaled_fullscreen_hit_boxes_and_cancelled_drag(self):
         from hlauncher.ui.obd_dashboard import Dashboard
@@ -300,14 +333,18 @@ class DashboardUI(unittest.TestCase):
 
     def test_disconnected_values_are_never_displayed_and_header_scales(self):
         from hlauncher.ui.obd_dashboard import Dashboard
+        from sdk.hlauncher_sdk.obd import composite_snapshot
         from PIL import ImageChops
-        dashboard=Dashboard(800,480)
-        with patch('hlauncher.ui.obd_dashboard.time.strftime',return_value='2026-11-07 12:00'):
-            stale=dashboard.render([200,210,2,4],connected=False)
-            empty=dashboard.render([None]*4,connected=False)
-            self.assertIsNone(ImageChops.difference(stale,empty).getbbox())
-            live=dashboard.render([200,210,2,4],connected=True)
-            self.assertIsNotNone(ImageChops.difference(empty,live).getbbox())
-            self.assertEqual(live.size,(800,480))
-            self.assertEqual(dashboard.home_box,(0,0,89,52))
-            self.assertIsNotNone(ImageChops.difference(live,dashboard.render([200,210,2,4],pressed=True)).getbbox())
+        dashboard = Dashboard(800, 480)
+        vehicle = dict(connected=False, monotonic=10, readings={'rpm': dict(value=200, monotonic=10)})
+        with patch('hlauncher.ui.obd_dashboard.time.strftime', return_value='fixed'):
+            empty = dashboard.render_snapshot(self.snapshot(10))
+            stale = dashboard.render_snapshot(composite_snapshot(now=10, vehicle=vehicle,
+                                               allow_ble=False, include_vgate=False))
+            self.assertIsNone(ImageChops.difference(stale, empty).getbbox())
+            data = self.snapshot(10, rpm=200, coolant_c=30, pedal_percent=4)
+            live = dashboard.render_snapshot(data)
+            self.assertIsNotNone(ImageChops.difference(empty, live).getbbox())
+            self.assertEqual(live.size, (800, 480))
+            self.assertEqual(dashboard.home_box, (0, 0, 89, 52))
+            self.assertIsNotNone(ImageChops.difference(live, dashboard.render_snapshot(data, pressed=True)).getbbox())
