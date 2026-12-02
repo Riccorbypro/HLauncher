@@ -106,18 +106,24 @@ alone does not establish that the vehicle does not support it.
 The oil-life dial prefers the cluster Minder code (API 72), then the engine
 code (API 42). Connect applies its code conversion to both inputs: 1–9 mean
 100–20%, 10–12 mean 15/10/5%, 13–14 mean 0%, and 0/15 are unavailable.
-Readings shows each source's percentage and raw code independently. Invalid
+The debug signal inventory retains each source's raw code independently. Invalid
 engine codes are not interpreted directly as percentages.
 
-Maintenance always reserves summary tiles for odometer and Minder interval.
-Odometer prefers F-CAN API 75, then the separate B-CAN display-odometer field
-(1009). Both remain separately available in Readings. The Minder interval (70)
-uses the native raw-minus-9999 conversion. Engine oil-life distance (1005) is
-also shown when received. Distance, interval type/unit codes and tire pressures
-remain raw where their physical units have not been established; the dashboard
-does not guess miles, kilometres, days or psi. A short six-byte Minder frame
-can contain oil life and service flags without containing the date-unit or
-additional applied-item bits. Missing bytes stay unknown.
+Vehicle's Status tab shows oil life and received engine, coolant and parking-
+brake readings, plus a compact indicator summary. Missing operating readings
+are omitted. Raw odometer, interval, fuel and distance values remain in the
+Debug signal inventory, where unknown physical units are not guessed.
+
+Service codes are a secondary link below oil life, visible only while active
+flags are received. On the tested Civic these flags depend on the i-MID
+Maintenance info screen being open. A cleared flag is not a service-clearance
+claim. The oil-life percentage remains independently available. See the
+[live test evidence](vehicle-compatibility.md#b12-depends-on-the-i-mid-maintenance-screen-in-this-test).
+
+Diagnostics contains received Civic indicator states and the existing body,
+powertrain and freeze-frame reports. Missing reports are distinct from empty
+reports; neither missing indicators nor engine-stopped lamps establish overall
+vehicle health. The complete raw signal inventory remains in Debug mode.
 
 The stock Civic parser (`Communication.exe` `0x12E7F0`) accepts configuration
 only while the connection's category is uninitialized (`0xFF`). Later settings
@@ -130,8 +136,8 @@ SDK field is supported on this Civic.
 
 The original Connect app configures its cyclic subscription at startup
 (`HLLpaCommunicator.init`, `0x63D7C`); `GetVehicleInfoArray` reads its cache.
-**Refresh** refreshes the Vehicle view while the cyclic feed continues. It does
-not resend CAN settings or force an ECU/i-MID update. A fresh authenticated app
+Vehicle updates automatically from that cache and has no Refresh button.
+Opening the page does not resend CAN settings or force an ECU/i-MID update. A fresh authenticated app
 connection permits a new startup configuration. A settings ACK establishes
 acceptance, not receipt or validity of any individual field.
 
