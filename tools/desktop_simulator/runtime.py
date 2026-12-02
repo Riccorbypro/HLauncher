@@ -171,6 +171,7 @@ class Simulator:
             prefs=self.ui.prefs.data
             info.update(available='0.2.14',available_channel='source' if prefs.get('source_updates') else 'development',
                         available_branch=prefs['development_branch'],available_commit='5678abcd'*5)
+        if phase in ('ready', 'available', 'beta'):info['checked_at']=time.time()
         (self.folder/'update-status.json').write_text(json.dumps(info))
         if self.ui:self.ui.draw()
     def update_action(self,operation,target=None):

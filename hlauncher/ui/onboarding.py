@@ -188,7 +188,7 @@ def draw_launcher(launcher):
         else:
             page.text((24,144),'Storage protection is unavailable on this SD card',17)
     if launcher.banner:
-        page.text((24,352 if step==5 else (388 if step not in (1,4) else 400)),page.fit(launcher.banner,672,14),14,fill='#efbd82')
+        page.text((24,352 if step==5 else (388 if step not in (1,4) else 400)),page.fit(launcher.banner,672,14),14,fill='#b8bbc2')
     if step!=5 or not launcher.storage_info['available']:
         page.button((480,416,696,460),'Finish' if step==5 else ('Skip' if step==4 else 'Next'),
                     launcher.setup_finish if step==5 else lambda:launcher.setup_next(1),size=23)

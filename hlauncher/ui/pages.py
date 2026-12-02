@@ -106,9 +106,10 @@ def system(ui):
           ('Setup wizard','',lambda:ui.setup_page(True)),
           ('Software updates','',ui.updates_page),
           ('Debug mode','On' if ui.prefs.data['debug_mode'] else 'Off',ui.toggle_debug),
+          ('Export diagnostic logs','',ui.diagnostic_export_page),
           ('Storage protection','Enabled' if info['protected'] else 'Off' if info['available'] else 'Unavailable',lambda:ui.storage_confirm(not info['protected'])),
           ('Shut down','',ui.shutdown_page)]
-    if ui.prefs.data['debug_mode']:rows.insert(4,('Debug','',ui.debug_tools))
+    if ui.prefs.data['debug_mode']:rows.insert(5,('Debug','',ui.debug_tools))
     rows = [Row(title, action, toggle=ui.prefs.data['debug_mode']) if title == 'Debug mode'
             else Row(title, action, value=value) for title, value, action in rows]
     if settings_menu(ui, 'System', ui.settings, row_items(rows)):
@@ -196,7 +197,7 @@ def hotspot(ui):
     else:p.button((24,316,696,364),'Restart hotspot' if ready else 'Start setup hotspot',lambda:ui.maintenance('hotspot'),size=22)
     message=ui.banner or (result.get('message','') if result.get('status')=='Failed' else '')
     if message:p.notice(message)
-    else:p.text((24,452),'Starting the hotspot disconnects the Pi from its current Wi-Fi',14)
+    else:p.text((24,452),'Disconnects current Wi-Fi',14)
     present(ui,p)
 
 
@@ -231,7 +232,7 @@ def storage(ui):
     transition=ui.prefs.path.parent/'storage-transition.json'
     from ..obd import read_json
     pending=read_json(transition).get('target')==('protected' if enabled else 'writable')
-    if not ui.storage_info['available']:p.notice('This SD card does not have the required storage layout',320)
+    if not ui.storage_info['available']:p.notice('Storage protection unavailable',320)
     elif busy:p.text((24,320),'Applying changes…',20,fill='#efedf6')
     elif pending and result.get('status')=='Done':
         p.text((24,300),'Changes are ready. Restart to apply them',18)
@@ -288,13 +289,11 @@ def vehicle_settings(ui, rows):
             else:
                 rows.append(Row(field_label(field), action, toggle=enabled))
     key = 'vehicle-settings:' + (group or 'groups')
-    footer = ('Group hidden · individual choices are saved' if group in hidden
-              else 'Controls which readings appear in Vehicle')
-    if settings_menu(ui, title, back, row_items(rows), footer=footer, key=key):
+    if settings_menu(ui, title, back, row_items(rows), key=key):
         return
     p = page_for(ui, title, back)
     draw_rows(ui, p, rows, bottom=436, key=key, size=23)
-    p.notice(ui.banner or footer)
+    p.notice(ui.banner)
     present(ui, p)
 
 
@@ -425,7 +424,7 @@ def projection_devices(ui, p):
     if ui.projection_device_key is not None:
         notice = projection_phone_status(ui, ui.projection_device_key, notice)
     if notice:
-        p.text((88, 434), p.fit(notice, 544, 14), 14, fill='#efbd82')
+        p.text((88, 434), p.fit(notice, 544, 14), 14, fill='#b8bbc2')
 
 
 def projection_phone_status(ui, key, fallback):
@@ -436,11 +435,12 @@ def projection_phone_status(ui, key, fallback):
                and (not request or request[0] != key or attempt.get('request_id') == request[1]))
     if (request and request[0] == key and time.monotonic() > request[2]
             and (not matches or attempt.get('result') in ('connecting', 'disconnecting'))):
-        return 'Connection request timed out · no dongle response'
+        return 'Dongle did not respond'
     if not matches:
         return fallback
-    labels = {'disconnecting':'Disconnecting current phone', 'connecting':'Connecting to phone',
-              'connected':'Selected phone connected', 'failed':'Connection failed', 'skipped':'Current session kept'}
+    labels = {'disconnecting':'Disconnecting', 'connecting':'Connecting',
+              'connected':'Connected', 'session_active':'Phone projection connected',
+              'failed':'Connection failed', 'skipped':'Connection unchanged'}
     reasons = {'busy':'Another connection attempt is running', 'not_paired':'Phone is not in the dongle paired list',
                'disconnect_send_failed':'Dongle rejected the disconnect request',
                'connect_send_failed':'Dongle rejected the connection request',
@@ -486,7 +486,7 @@ def projection_phones(ui):
     if 'android-auto' in ui.host.workers:
         worker = ui.host.workers['android-auto']
         rows.insert(0, Row('Direct USB Android Auto', None, value='Connected' if (getattr(worker, 'video_available', False) or getattr(worker, 'metrics', {}).get('phone_connected') is True) else 'Waiting for phone'))
-    footer = '' if rows else 'No phones reported yet. Connect a phone through the dongle or direct USB.'
+    footer = '' if rows else 'No saved phones'
     if settings_menu(ui, 'Phones', ui.projection_settings_page, row_items(rows), footer=footer):
         return
     p = page_for(ui, 'Phones', ui.projection_settings_page)
@@ -513,7 +513,7 @@ def projection_phone(ui):
         rows.append(Row('Favorite phone', ui.favorite_projection_phone, toggle=favorite))
     else:
         rows.append(Row('Favorite phone', None, value='Connect dongle'))
-    detail = ui.banner or 'Connect now switches away from the current dongle phone'
+    detail = ui.banner
     if not ui.banner or ui.banner == 'Connection requested':
         detail = projection_phone_status(ui, key, detail)
     rows += [Row('Status', None, value='Connected' if phone.get('connected') else 'Disconnected'),
@@ -540,8 +540,7 @@ def adapter_info(ui):
     rows = [Row(label, None, value=text(info.get(key)) or 'Unknown') for label, key in fields]
     rows.append(Row('Parking brake forwarding', None, value='Unverified'))
     draw_rows(ui, p, rows, bottom=422, key='adapter-info', size=22)
-    p.notice('Live adapter reports; AA support still needs a connection test' if info
-             else 'Waiting for reports; enable the dongle and connect it')
+    if not info:p.notice('Waiting for dongle')
     present(ui, p)
 
 
@@ -552,15 +551,16 @@ def adapter_branding(ui):
         icon=icon.convert('RGBA').resize((132,132),Image.Resampling.LANCZOS)
         p.image.paste(icon,(294,120),icon)
     p.label((286,274),'HLauncher',30)
-    p.text((24,330),'Added automatically when CarPlay starts.',21)
-    p.text((24,366),'Reconnect your phone after applying to refresh its icon.',18)
-    p.button((24,408,696,448),'Apply to adapter',ui.apply_adapter_branding,size=24)
+    p.button((24,392,696,448),'Apply to adapter',ui.apply_adapter_branding,size=24)
     worker=ui.host.workers.get('carplay')
     saved=ui.host.branding.data
     result=saved.get('status') or getattr(worker,'metrics',{}).get('adapter_branding','waiting')
-    text={'queued':'Waiting for the adapter connection…','waiting':'Waiting for the adapter connection…','transferred':'Files transferred · reconnect your iPhone','sending':'Sending icon to adapter…',
-          'sent':'Files transferred · reconnect your iPhone','failed':'Icon transfer failed · tap Apply to retry'}
-    p.notice(ui.banner or text.get(result,text['waiting']))
+    text={'queued':'Waiting for dongle','waiting':'Waiting for dongle','transferred':'Reconnect your phone','sending':'Updating adapter icon',
+          'sent':'Reconnect your phone','failed':'Icon update failed'}
+    status = ui.banner or text.get(result,text['waiting'])
+    lines = wrap_status(status,p.draw,font(20),624)[:2]
+    for index,line in enumerate(lines):
+        p.text((360,344+(index-(len(lines)-1)/2)*28),line,20,anchor='mm')
     present(ui,p)
 
 
@@ -653,12 +653,10 @@ def theme_preview(ui):
 def startup(ui):
     manifest=ui.manifests.get(ui.prefs.data['default_plugin'])
     value=('Phone Projection' if manifest.id in ('carplay', 'android-auto') else manifest.name) if manifest and manifest.id != 'obd' and ui.prefs.enabled(manifest) else 'Home'
-    if settings_menu(ui, 'Startup', ui.settings, (Item('Start with', ui.cycle_default, value),),
-                     footer='Tap to cycle through Home and enabled apps'):
+    if settings_menu(ui, 'Startup', ui.settings, (Item('Start with', ui.cycle_default, value),)):
         return
     p=page_for(ui,'Startup',ui.settings)
     draw_rows(ui,p,[Row('Start with',ui.cycle_default,value=value)])
-    p.text((24,204),'Select to cycle through Home and your enabled apps',17)
     present(ui,p)
 
 
@@ -736,7 +734,7 @@ def hdmi(ui):
         x=24+i*228;p.button((x,368,x+216,408),label,lambda value=i:ui.set_hdmi_range(value),
                            selected=ui.hdmi_range_selected==i,size=21)
     p.button((24,420,696,460),'Save HDMI range',ui.save_hdmi_range,size=22)
-    p.notice(ui.banner if getattr(ui.fb,'kms',None) is not None else 'DRM unavailable · RGB565 fallback',464)
+    p.notice(ui.banner if getattr(ui.fb,'kms',None) is not None else 'DRM unavailable',464)
     present(ui,p,dither=False,exact=exact,calibration=True)
 
 

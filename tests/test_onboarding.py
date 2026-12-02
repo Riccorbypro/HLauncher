@@ -223,6 +223,8 @@ class Setup(unittest.TestCase):
         self.assertIs(bootstrap.inputs,ui.inputs)
 
     def test_normal_logging_never_writes_packets_and_debug_is_live(self):
+        self.prefs.data['vehicle_firmware_probe'] = False
+        self.prefs.save()
         monitor=ProtocolDiagnostics(self.root/'captures',min_free=0)
         log=EventLog(monitor,self.prefs,self.root/'logs')
         log(state='rx',hex='secret-payload')

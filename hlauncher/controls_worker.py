@@ -207,6 +207,7 @@ def serve_hfp():
                                 if remaining <= 0 or STOP.wait(min(.05, remaining)):
                                     break
                                 voice = read_voice()
+                        mirror.configure(raw)
                         responses,event=hfp_request(raw, voice)
                         emit(observation=hfp_observation(raw),recognized=bool(event))
                         for response in responses:
@@ -218,7 +219,7 @@ def serve_hfp():
                     changes=mirror.update(voice)
                     for response in changes:
                         s.sendall(('\r\n'+response+'\r\n').encode())
-                        emit(state='projection_hfp_tx',summary=response)
+                        emit(state='projection_hfp_tx',summary='+CLIP: caller identity' if response.startswith('+CLIP:') else response)
                     if changes:emit(state='projection_hfp_state',call_audio=mirror.previous[0],siri=mirror.previous[1])
             except Exception as exc:
                 reason='Waiting for radio / '+type(exc).__name__

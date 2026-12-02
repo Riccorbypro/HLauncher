@@ -22,7 +22,6 @@ def main():
     pending_media = {}
     clear_media = False
     subscribed = False
-    radio_ready = False
     capture_requested = False
     capture_retry = 0
     voice_sent = None
@@ -67,8 +66,6 @@ def main():
                                 sequence=message.get('sequence'), result=result,
                                 final=result != 'Queued to CarPlay USB')
                     print(json.dumps(dict(state="radio_button_received", result=result, **message)), flush=True)
-                elif kind == 'radio.session':
-                    radio_ready=bool(message.get('connected') and message.get('authenticated'))
                 elif kind == 'audio.format':
                     backend.mic_format=(message.get('sample_rate'),message.get('channels'))
                 elif kind == 'audio.pcm':
@@ -88,7 +85,7 @@ def main():
                     client.send(type='audio.voice.stop')
                 if client.send(type='projection.voice',fields=voice):
                     voice_sent=dict(voice);voice_sent_at=time.monotonic()
-            wanted=radio_ready and any(voice.values())
+            wanted=voice['recording'] or voice['call_audio'] or voice['siri']
             if wanted and not capture_requested and time.monotonic()>=capture_retry:
                 capture_requested=client.send(type='audio.capture.start',sample_rate=16000)
                 capture_retry=time.monotonic()+2

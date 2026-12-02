@@ -104,6 +104,31 @@ class ReleaseAssets(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Manual update package'):
             validate(self.folder,self.version)
 
+    def test_external_plugins_cannot_be_bundled_in_release_artifacts(self):
+        from scripts.package_release import check_bundled_plugins
+        plugin = self.folder/'plugins'/'external-fixture'
+        plugin.mkdir(parents=True)
+        (plugin/'plugin.json').write_text('{"id":"external-fixture"}')
+        with self.assertRaisesRegex(ValueError, 'External plugin cannot be bundled'):
+            check_bundled_plugins(self.folder)
+
+    def test_release_checkout_contains_only_builtin_plugins(self):
+        from scripts.package_release import check_bundled_plugins
+        from hlauncher.catalog import RESERVED_IDS
+        root = Path(__file__).resolve().parents[1]
+        check_bundled_plugins(root)
+        self.assertEqual({p.parent.name for p in (root/'plugins').glob('*/plugin.json')}, RESERVED_IDS)
+
+    def test_source_matches_the_supported_stable_installer_contract(self):
+        # Signed stable 0.2.12 pins this contract. Application-only releases
+        # must remain installable by its immutable updater without a reflash.
+        from scripts.package_release import contract
+        from hlauncher.source_updates import contract as source_contract
+        root = Path(__file__).resolve().parents[1]
+        expected = 'e80b9ec4968ca2f52ee9bd0a6eeaaaac238b5fa6340eb3f5612f1beb16c7c651'
+        self.assertEqual(contract(root), expected)
+        self.assertEqual(source_contract(root), expected)
+
     def test_updated_app_units_do_not_change_system_contract(self):
         from scripts.package_release import contract
         packaging = self.folder/'packaging'

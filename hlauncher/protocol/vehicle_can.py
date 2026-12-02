@@ -8,6 +8,7 @@ import time
 from .vehicle_signals import SUBSCRIPTIONS, SESSION_PREFIX, MESSAGES, record_signals, ALIASES, GAUGE_API_IDS, EXTRA_SIGNALS, signal_subscriptions, BY_MESSAGE
 from .aes import decrypt as decrypt_body
 from .carhome_scan import BootScan, native_scan_plan
+from .firmware_bcan import FRAMES, BY_ID as FIRMWARE_BCAN
 
 HONDALINK = 'jp.co.honda.rd.dispaudio.app.hondalink'
 GENERAL = 'jp.co.honda.rd.dispaudio.app.generals'
@@ -27,8 +28,6 @@ ILLUMINATION_API_IDS = (5, 6)
 ILLUMINATION_SUBSCRIPTION = next(row for row in SUBSCRIPTIONS if row['message_id'] == ILLUMINATION_ID)
 CARHOME_CAN_PROBE_SOURCES = {row['message_id']: row for row in SUBSCRIPTIONS if row['can_type'] in (0, 1)}
 DRIVING_API_IDS = (152,)
-SPEED_RETRY_DELAYS = (2, 4)
-VEHICLE_RETRY_DELAY = 5
 VEHICLE_REFRESH_INTERVAL = 3
 PARKING_DIAGNOSTIC_API_IDS = (78, 79, 80, 95, 99, 100, 101)
 GPS_IDS = (0x99F00003, 0x99F00004)
@@ -45,8 +44,8 @@ for count in range(1, len(SCOPE_GROUPS) + 1):
         SCOPED_API_IDS['_'.join(name for name, _ in groups)] = tuple(
             api for _, ids in groups for api in ids)
 SCOPED_API_IDS['vehicle'] = tuple(range(1, 169)) + tuple(row['api_id'] for row in EXTRA_SIGNALS)
-SCOPES = (*SCOPED_API_IDS, 'diagnostics')
-DIAGNOSTIC_SCOPES = ('diagnostics', 'vehicle')
+SCOPES = (*SCOPED_API_IDS, 'diagnostics', 'firmware')
+DIAGNOSTIC_SCOPES = ('diagnostics', 'vehicle', 'firmware')
 
 
 def merge_carhome_probe(rows, api_ids, probes):
@@ -65,52 +64,30 @@ def merge_carhome_probe(rows, api_ids, probes):
     return tuple(combined.values()), (*api_ids, *sorted(decoded.difference(api_ids)))
 
 
-# Optional CRM snapshot settings recovered from the original native serializer.
-# Selectors 3â€“5 address B-CAN, F-CAN and virtual records within diagnostics.
-CRM_CONTEXT = (
-    (
-        (0x158, 4, '00000000ffff0000'),
-        (0x335, 4, 'ffffffff00'),
-        (0x454, 4, '00ff000000000000'),
-        (0x12f85050, 3, '00ffff000000'),
-        (0x12f85150, 3, '000000ff00'),
-        (0x12f85351, 3, '000000000000ffc0'),
-        (0x12f96750, 3, 'f000000fff000000'),
-        (0x99f00006, 5, 'ffffffffffffffff'),
-    ),
-    (
-        (0x158, 4, '00000000ffff0000'),
-        (0x1c0, 4, '00000c00000000'),
-        (0x320, 4, '0000000000070000'),
-        (0x335, 4, 'ffffffff00'),
-        (0x35e, 4, '3000000000000000'),
-        (0x409, 4, '0000010000'),
-        (0x454, 4, '00ff000000000000'),
-        (0x12f85050, 3, '00ffff000000'),
-        (0x12f85150, 3, '000000ff00'),
-        (0x12f85351, 3, '000000000000ffc0'),
-        (0x12f96750, 3, 'f000000fff000000'),
-        (0x99f00006, 5, 'ffffffffffffffff'),
-    ),
-)
-
-
 def diagnostic_subscriptions():
     return (*SUBSCRIPTIONS, IMID_AUDIO_SWITCH)
 
 
-def subscription_rows(scope):
+def subscription_rows(scope, *, standard=False):
+    if scope == 'firmware':
+        native = {row['message_id'] for row in SUBSCRIPTIONS}
+        return (*SUBSCRIPTIONS, *(dict(message_id=mid, can_type=0, length=8,
+                                      mask='ffffffffffffffff')
+                                 for mid, _, _ in FRAMES if mid not in native))
     if scope == 'diagnostics':
         return diagnostic_subscriptions()
     if scope == 'vehicle':
+        if standard:
+            return SUBSCRIPTIONS
+        # Preserve every original mask and alternate source. Add only fields
+        # present on Vehicle whose native layouts extend the SDK ALL inventory.
         rows = {row['message_id']: row for row in SUBSCRIPTIONS}
-        for extra in signal_subscriptions(row['api_id'] for row in EXTRA_SIGNALS):
-            mid = extra['message_id']
-            base = rows.get(mid)
-            if base:
-                mask = int(base['mask'], 16) | int(extra['mask'], 16)
+        for extra in signal_subscriptions(info['api_id'] for info in EXTRA_SIGNALS):
+            original = rows.get(extra['message_id'])
+            if original:
+                mask = int(original['mask'], 16) | int(extra['mask'], 16)
                 extra = dict(extra, mask=mask.to_bytes(extra['length'], 'big').hex())
-            rows[mid] = extra
+            rows[extra['message_id']] = extra
         return tuple(rows[mid] for mid in sorted(rows))
     # Preserve the known full illumination mask, even in mixed subscriptions.
     api_ids = tuple(api for api in SCOPED_API_IDS[scope] if api not in ILLUMINATION_API_IDS)
@@ -144,21 +121,24 @@ def subscription_ticks(scope):
     return 1 if 'gauges' in scope or 'driving' in scope else 10
 
 
-def subscription_payloads(scope='diagnostics', *, crm=True):
+def subscription_payloads(scope='diagnostics', *, standard=False):
     if scope=='off':return (bytes.fromhex('0200000a0100'),)
-    rows=subscription_rows(scope)
+    rows=subscription_rows(scope, standard=standard)
     normal = serialize_setting(0, ((r['message_id'], r['can_type'], r['mask']) for r in rows))
     ticks = subscription_ticks(scope)
     if scope not in DIAGNOSTIC_SCOPES:
         return (bytes((2, 0, 0, ticks, 1, 1)) + normal,)
-    settings = [normal]
+    # Communication.exe 0xC3DD8 rejects a single explicit list over 70 IDs
+    # (return 10 -> settings 0xCA). Keep native and research sections separate.
+    settings = ([serialize_setting(0, ((r['message_id'], r['can_type'], r['mask'])
+                                       for r in section))
+                 for section in (rows[:len(SUBSCRIPTIONS)], rows[len(SUBSCRIPTIONS):])]
+                if scope == 'firmware' else [normal])
     for data_type in (1, 2, 3):
         settings.append(bytes((data_type, 0, 0, 0, 0)))
-        if scope == 'vehicle' and crm:
-            settings.append(serialize_setting(data_type, CRM_CONTEXT[min(data_type-1, 1)]))
     header = bytes((2, 0, 0, ticks, 1, len(settings)))
     # The native serializer sends the normal list and diagnostic settings separately.
-    return (header + settings[0], header + b''.join(settings[1:]))
+    return (*(header + section for section in settings[:-3]), header + b''.join(settings[-3:]))
 
 
 def serialize_setting(data_type, rows):
@@ -215,9 +195,9 @@ def decode_records(payload, key=None, api_ids=None):
         layout = MESSAGES.get(mid)
         values = record_signals(mid, raw, api_ids) if data_type == 0 else {}
         fields = {alias: values[str(api_id)] for api_id, alias in ALIASES.items() if str(api_id) in values}
-        imid_switch = data_type == 0 and mid == IMID_AUDIO_SWITCH_ID
-        records.append(dict(can_id=mid, can_class=({'B-CAN':0, 'F-CAN':1, 'OTHER':2}[layout['canType']] if layout else 0 if imid_switch else None),
-            data_type=data_type, name=layout['name'] if layout else 'IMID_AUDIOSW' if imid_switch else 'Unknown message',
+        firmware = FIRMWARE_BCAN.get(mid) if data_type == 0 else None
+        records.append(dict(can_id=mid, can_class=({'B-CAN':0, 'F-CAN':1, 'OTHER':2}[layout['canType']] if layout else 0 if firmware else None),
+            data_type=data_type, name=layout['name'] if layout else firmware[1] if firmware else 'Unknown message',
             dlc=length, data=raw.hex(), fields=fields, signals=values,
             api_ids=list(api_ids) if api_ids is not None else None))
     if offset != len(body):raise ValueError('Trailing CAN record data')
@@ -225,7 +205,12 @@ def decode_records(payload, key=None, api_ids=None):
 
 
 class VehicleSubscription:
-    """One bounded subscription per authenticated application connection."""
+    """Configure the native ALL feed once per authenticated app connection.
+
+    Stock Civic OnRecvCANSetting (0x12E7F0) rejects later configurations as
+    Already Received. Consumers must read the cache rather than replace the
+    startup subscription. A closed/new app session permits a fresh request.
+    """
     def __init__(self):
         self.requests = {}
         self.keys = {}
@@ -271,29 +256,20 @@ class VehicleSubscription:
         # Native SDK ignores duplicate finish seeds once configured.
         if sid not in self.keys:self.keys[sid] = session_key(seed, device_info)
 
-    def needs_request(self, sid, scope, now, *, refresh=False):
+    def needs_request(self, sid, scope, now, *, refresh=False, protocol=None):
         if sid not in self.keys:
             return False
         previous = self.requests.get(sid)
         if previous is None:
-            return scope != 'off'
+            return protocol != CARHOME or scope != 'off'
+        if previous['protocol'] != CARHOME:
+            return False
         age = now - previous['at']
-        if previous['protocol'] == CARHOME:
-            if (previous['scope'] == 'off') != (scope == 'off'):
-                return age >= .35
-            # Keep the first receive-only profile across UI scope changes. If
-            # the radio rejects it, request only the two core sources once.
-            return (age >= .35 and previous['carhome_profile'] in ('startup', 'auto_scan')
-                    and previous['status'] == 'rejected')
-        if previous['scope'] != scope:
+        if (previous['scope'] == 'off') != (scope == 'off'):
             return age >= .35
-        if scope == 'vehicle':
-            return (refresh and age >= VEHICLE_REFRESH_INTERVAL) or (
-                previous['crm'] and age >= VEHICLE_RETRY_DELAY
-                and (previous['status'] == 'rejected' or not previous.get('normal_received')))
-        retries = previous['speed_retries']
-        return ('driving' in scope and not previous.get('speed_received')
-                and retries < len(SPEED_RETRY_DELAYS) and age >= SPEED_RETRY_DELAYS[retries])
+        # Keep the accepted Pioneer feed across UI scope changes.
+        return (age >= .35 and previous['carhome_profile'] in ('startup', 'auto_scan')
+                and previous['status'] == 'rejected')
 
     def carhome_rows(self, scope, previous, events):
         if scope == 'off':
@@ -314,13 +290,17 @@ class VehicleSubscription:
         return rows, api_ids, 'startup', None
 
     def request(self, sid, send, events, replies, now=None, protocol=None, scope='diagnostics', *, refresh=False):
-        at=time.monotonic() if now is None else now
-        if not self.needs_request(sid, scope, at, refresh=refresh):
-            return
-        previous=self.requests.get(sid)
-        speed_retries = previous['speed_retries'] + 1 if previous and previous['scope'] == scope else 0
         carhome = protocol == CARHOME
-        crm = False
+        # Keep Civic's native/firmware startup selection off the Pioneer channel.
+        if not carhome:
+            scope = 'firmware' if scope == 'firmware' else 'vehicle'
+        elif scope == 'firmware':
+            scope = 'vehicle'
+        at=time.monotonic() if now is None else now
+        if not self.needs_request(sid, scope, at, refresh=refresh, protocol=protocol):
+            return
+        previous = self.requests.get(sid)
+        standard = not carhome
         if carhome:
             rows, api_ids, profile, scan = self.carhome_rows(scope, previous, events)
             cycle = 10 if profile == 'off' else 1
@@ -330,18 +310,14 @@ class VehicleSubscription:
                 normal = serialize_setting(0, ((r['message_id'], r['can_type'], r['mask']) for r in rows))
                 payloads = (bytes((2, 0, 0, cycle, 1, 1)) + normal,)
         else:
-            rows = subscription_rows(scope)
-            api_ids = SCOPED_API_IDS.get(scope)
+            rows = subscription_rows(scope, standard=standard)
+            api_ids = tuple(range(1, 169))
             cycle = subscription_ticks(scope)
-            same_scope = previous is not None and previous['scope'] == scope
-            # Retry the Connect app without optional CRM context if that exchange fails.
-            crm = scope == 'vehicle' and (not same_scope or (
-                previous['crm'] and previous.get('normal_received') and previous['status'] != 'rejected'))
-            payloads = subscription_payloads(scope, crm=crm)
+            payloads=subscription_payloads(scope, standard=standard)
         request = self.requests[sid] = dict(at=at,scope=scope,api_ids=api_ids,
-            previous_api_ids=previous['api_ids'] if previous else None,can_ids={r['message_id'] for r in rows},
+            previous_api_ids=None,can_ids={r['message_id'] for r in rows},
             status='pending', protocol=protocol, transport_status='pending', transactions=[], acks={},
-            speed_retries=speed_retries, crm=crm)
+            standard=standard)
         if carhome:
             request['carhome_profile'] = profile
         for index, payload in enumerate(payloads):
@@ -349,9 +325,9 @@ class VehicleSubscription:
             events[-1].update(can_ids=[r['message_id'] for r in rows], cycle=cycle,
                 interval_seconds=cycle/10,scope=scope,api_ids=api_ids,
                 can_classes=sorted({r['can_type'] for r in rows}),api_count=168 if api_ids is None else len(api_ids),
-                settings_count=payloads[0][5],
+                settings_count=payloads[0][5], standard=standard,
                 part=index+1, parts=len(payloads), receive_only=True, status='pending', protocol=protocol,
-                authorization_session=sid, transport_status='pending', speed_retries=speed_retries)
+                authorization_session=sid, transport_status='pending')
             if carhome:
                 events[-1]['carhome_profile'] = profile
                 if scan is not None:
@@ -399,9 +375,11 @@ class VehicleSubscription:
                     allowed = CARHOME_CORE_API_IDS
                 elif request['scope'] in DIAGNOSTIC_SCOPES and request['status']=='pending':
                     allowed=request['previous_api_ids']
-                    if request['scope'] == 'vehicle' and allowed is None:
-                        # Until the new mask is accepted, decode only original API fields.
-                        allowed=range(1, 169)
+                    if request['scope'] == 'vehicle':
+                        # A previous mask may still be active until acceptance.
+                        # Never decode extension bits from a standard-mask frame.
+                        allowed = range(1, 169) if allowed is None else allowed
+                        allowed = tuple(api for api in request['api_ids'] if api in allowed)
                 records = decode_records(payload, self.keys[sid], allowed)
                 if carhome:
                     active_ids = request['can_ids'] if request['status'] == 'accepted' else CARHOME_CORE_CAN_IDS
@@ -417,6 +395,8 @@ class VehicleSubscription:
             request['received'] = True
             if payload[11] == 0 and records:
                 request['normal_received'] = True
+                if any(record['signals'] for record in records):
+                    request['signals_received'] = True
                 if any(0 <= record['signals'].get('152', -1) <= 400 for record in records):
                     request['speed_received'] = True
             events.append(dict(state='honda_can_data', session=sid, sequence=payload[2], scope=request['scope'],

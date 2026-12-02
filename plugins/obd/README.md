@@ -7,7 +7,14 @@ between °C and °F. Celsius is the default.
 The renderer supports engine RPM, coolant temperature (°F or °C), accelerator pedal position (%),
 intake air temperature (°F or °C), barometric pressure (native units), and VTEC ON/OFF.
 Missing, unsupported or stale readings show a dash; received zero remains zero.
-All six use HondaLink. Barometric pressure units still need vehicle verification.
+Barometric pressure units still need vehicle verification.
+
+HondaLink configures the native 54-message feed when the app authenticates.
+The gauges read that cache at up to 30 Hz, while the radio delivers its own
+sample cadence. Opening the dashboard does not reconfigure the native feed.
+The combined CR-Z build uses the Pioneer CarHome startup profile and its
+optional capability scan. Intake and VTEC are available only when their
+fields have valid readings.
 
 ## CR-Z Hybrid view
 
@@ -23,14 +30,7 @@ saved adapter or saves a single detected iCar. If several are detected,
 join the Pi hotspot and choose **Support → Vgate Bluetooth** with Debug
 mode enabled. Close other OBD apps before connecting.
 
-The gauge feed requests six displayed fields across CAN IDs 0x17C, 0x320,
-0x324, 0x454, 0x12F85050 and 0x12F85150, with signal-specific masks. The
-launcher combines this feed with its VIN identity subscription and requests
-from any other active consumers. Leaving the dashboard drops the gauge feed.
 
-Gauge mode targets a 100 ms interval (10 Hz). The requested interval does not
-establish the radio's achieved rate; received timestamps remain the evidence.
-Gauge snapshots are handed off at up to 30 Hz only on this page.
 The renderer targets 30 FPS. RPM eases toward received targets with a 25 ms response constant; other
 needles use 60 ms; displayed numbers remain the latest actual sample. There is
 no extrapolation. Missing/stale readings are cleared immediately.
@@ -45,7 +45,31 @@ read-only in-memory snapshot over existing local IPC.
 
 The host handoff expires after one second without a heartbeat. Individual
 HondaLink samples expire after five seconds and clear on disconnect/session
-close. An older diagnostic snapshot never replaces a normal live gauge value.
+close. Vehicle speed uses the driving feed's two-second freshness window.
+An older diagnostic snapshot never replaces a normal live gauge value.
+
+`hlauncher_sdk.obd.composite_snapshot()` returns fresh readings by field name.
+Each reading includes its value, unit, source, sample timestamp, age and age
+limit. Available HondaLink sample intervals are included. Temperatures use °C
+and vehicle speed uses km/h. HondaLink takes priority per compatible field over
+optional generic BLE OBD. The bundled dashboard uses HondaLink and Vgate.
+`snapshot()` still supplies lists for the six original gauges in dial order,
+with temperatures in °F and an optional `hybrid` dictionary.
+
+The Vgate reader checks for three additional named readings when there is time
+between IMA and CVT polls. They are available through `composite_snapshot()`
+and expire five seconds after each last valid sample.
+
+- `oil_temp_c` requires an ECU to advertise PID `5C` in its Mode 01 PID `40`
+  bitmap and then return a valid `5C` reply. The value is in °C.
+- `vtec_pressure_switch` is switch feedback and `vtec_solenoid_command` is
+  the ECU's solenoid command. Both come from service `22`, DID `2612`, at
+  physical ECU `0x10`. The 2015 fixture shows switch on and command off.
+  [OBDb raw fixture](https://github.com/OBDb/Honda-CR-Z/blob/dfa7ed1a5c491d2b026177987a952cfe82eb4bae/tests/test_cases/2015/commands/DA10.10.222612%7Cf%3D2013-.yaml)
+  [Pelican parameter catalog](https://pelican.clutch.engineering/cars/honda/cr-z/parameters)
+
+The VTEC fixture has been replayed offline. Support for these engine readings
+on this CR-Z remains to be checked in the car.
 
 ## Display
 

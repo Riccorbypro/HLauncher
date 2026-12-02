@@ -76,7 +76,7 @@ def draw_launcher(launcher):
                     lambda name=name:apply(name) if name in settings.user_presets else None,
                     selected,secondary=not selected,size=22)
                 page.button((x+208,376,x+328,432),'Save current',lambda name=name:save(name),secondary=True,size=18)
-            notice=launcher.audio_notice if launcher.audio_notice not in ('','Saved') else 'Tap a preset to load · Save current stores your curve'
+            notice=launcher.audio_notice if launcher.audio_notice not in ('','Saved') else ''
             page.text((24,452),page.fit(notice,672,16),16)
         present(launcher,page);return
 
@@ -85,10 +85,9 @@ def draw_launcher(launcher):
     page.button((24,112,352,160),'EQ bypassed' if legacy_bypass else 'PipeWire '+('On' if active else 'Off'),
                 lambda:launcher.change_audio(pipewire=not active,eq=True),active,secondary=not active,size=22)
     page.button((368,112,696,160),'Presets',lambda:view(presets=True),secondary=True,size=22)
-    status=('EQ bypassed · your curve is saved' if not active else 'Tap a band, then adjust below')
-    if active and any(values[key] for key in BANDS):status='EQ on · includes previous tone gains'
+    status='EQ on' if active else 'EQ bypassed'
     error=launcher.audio_notice and not launcher.audio_notice.startswith('Saved')
-    page.text((24,176),page.fit(launcher.audio_notice if error else status,672,16),16,fill='#efbd82' if error else '#c2c0cc')
+    page.text((24,176),page.fit(launcher.audio_notice if error else status,672,16),16,fill='#b8bbc2' if error else '#c2c0cc')
     bank=min(2,max(0,getattr(launcher,'audio_bank',0)));keys=BAND_PAGES[bank]
     selections=getattr(launcher,'audio_selected_bands',{0:'b50',1:'b1k',2:'b8k'})
     selected_key=selections.get(bank)

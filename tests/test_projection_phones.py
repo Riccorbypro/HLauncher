@@ -29,7 +29,9 @@ class Phones(unittest.TestCase):
             with self.assertRaises(ValueError):
                 host.connect_phone(key)
             worker.metrics = dict(phone_connection=dict(request_id=request, result='failed'))
-            host.connect_phone(key)
+            request = host.connect_phone(key)
+            worker.metrics = dict(phone_connection=dict(request_id=request, result='session_active'))
+            host.connect_phone(key)  # A connected projection must release the host's busy guard too.
             worker.send.side_effect = [False, True]
             host.set_favorite_phone(key)
             self.assertIsNone(worker.favorite_sent)

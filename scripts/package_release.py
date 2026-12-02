@@ -6,6 +6,7 @@ an active user's Pi, settings, accounts, Bluetooth bonds or Wi-Fi credentials.
 """
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -16,7 +17,7 @@ import tarfile
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from hlauncher import updater
 from hlauncher.development_builds import build_metadata, metadata
-from hlauncher.catalog import API_VERSION
+from hlauncher.catalog import API_VERSION, RESERVED_IDS
 
 
 def public_key(private, output):
@@ -37,6 +38,15 @@ def contract(app):
     for path in paths:
         digest.update(str(path.relative_to(app)).encode()+b'\0'+path.read_bytes()+b'\0')
     return digest.hexdigest()
+
+
+def check_bundled_plugins(app):
+    """External plugins ship separately through the plugin installer."""
+    for descriptor in (Path(app)/'plugins').glob('*/plugin.json'):
+        if descriptor.parent.name not in RESERVED_IDS:
+            raise ValueError('External plugin cannot be bundled: '+descriptor.parent.name)
+        if json.loads(descriptor.read_text()).get('id') != descriptor.parent.name:
+            raise ValueError('Bundled plugin identity does not match its directory')
 
 
 def archive_tree(destination, trees):
@@ -99,6 +109,7 @@ def package(root, persist, version, key, output, commit, *, channel='stable'):
     output.mkdir(parents=True,exist_ok=True)
     if (output/'hlauncher-release.json').exists():raise ValueError('Use a fresh release output directory')
     app=root/'opt/hlauncher';deps=root/'opt/hlauncher-deps'
+    check_bundled_plugins(app)
     for required in ('plugins/carplay/runtime/usb/node_modules/usb/package.json',
                      'plugins/carplay/runtime/usb/vendor/node-carplay/CarPlay.js',
                      'build/hlauncher-pw-input'):

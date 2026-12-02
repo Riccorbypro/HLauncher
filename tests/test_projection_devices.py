@@ -91,7 +91,7 @@ class Devices(unittest.TestCase):
         with patch.object(ui.host, 'workers', {'carplay': worker}):
             self.assertEqual(projection_phone_status(ui, key, 'Connection requested'), 'Connection requested')
             with patch('hlauncher.ui.pages.time.monotonic', return_value=ui.projection_phone_request[2]+1):
-                self.assertIn('timed out', projection_phone_status(ui, key, 'Connection requested'))
+                self.assertEqual(projection_phone_status(ui, key, 'Connection requested'), 'Dongle did not respond')
             worker.metrics['phone_connection'].update(request_id='new-request', result='failed', reason='connection_timeout')
             self.assertEqual(projection_phone_status(ui, key, ''), 'Selected phone did not connect')
 
@@ -125,3 +125,66 @@ class Devices(unittest.TestCase):
             request.assert_called_once_with('android-auto', False)
         self.assertEqual(ui.mode, 'phone_projection')
         self.assertTrue(ui.projection_devices_open)
+
+    def test_selected_dongle_session_opens_without_a_phone_identity_report(self):
+        ui = self.ui
+        key, = self.phones(1)
+        for protocol in ('CarPlay', 'Android Auto'):
+            with self.subTest(protocol=protocol):
+                ui.projection_page()
+                ui.open_projection_devices()
+                with patch.object(ui.host, 'connect_phone', return_value='selected-request'):
+                    ui.select_projection_device(key)
+                worker = SimpleNamespace(manifest=ui.manifests['carplay'], video_available=False,
+                    metrics=dict(phone_connected=True, phone_connection=dict(
+                        request_id='old-request', result='session_active')))
+                ui.projection_checked = ui.projection_appearance_checked = ui.setup_redraw = time.monotonic()
+                with patch.object(ui.host, 'workers', {'carplay': worker}), patch.object(ui.host, 'tick'), \
+                        patch.object(ui, 'open_plugin') as opened:
+                    ui.tick()
+                    opened.assert_not_called()  # A previous session must not dismiss a new selection.
+                    worker.metrics['phone_connection']['request_id'] = 'selected-request'
+                    worker.metrics['phone_connected'] = False
+                    ui.tick()
+                    opened.assert_not_called()  # Do not open a session that has already disconnected.
+                    worker.metrics['phone_connected'] = True
+                    ui.tick()
+                    opened.assert_called_once_with('carplay', projection_engine=True)
+                self.assertFalse(ui.projection_devices_open)
+                self.assertFalse(ui.host.projection_phones.live)  # Identity is still unknown.
+
+    def test_closing_devices_opens_each_connected_projection_route(self):
+        ui = self.ui
+        for engine in ('carplay', 'android-auto'):
+            with self.subTest(engine=engine):
+                ui.projection_page()
+                ui.open_projection_devices()
+                worker = SimpleNamespace(manifest=ui.manifests[engine], metrics={'phone_connected': True})
+                ui.projection_checked = ui.projection_appearance_checked = ui.setup_redraw = time.monotonic()
+                with patch.object(ui.host, 'workers', {engine: worker}), patch.object(ui.host, 'tick'), \
+                        patch.object(ui, 'open_plugin') as opened:
+                    ui.close_projection_devices()
+                    ui.tick()
+                    opened.assert_called_once_with(engine, projection_engine=True)
+
+    def test_late_session_after_timeout_opens_without_identity_and_preserves_other_sessions(self):
+        ui = self.ui
+        key, = self.phones(1)
+        ui.open_projection_devices()
+        worker = SimpleNamespace(manifest=ui.manifests['carplay'], video_available=False,
+            metrics=dict(phone_connected=True, phone_session=4))
+        ui.projection_checked = ui.projection_appearance_checked = ui.setup_redraw = time.monotonic()
+        with patch.object(ui.host, 'workers', {'carplay': worker}), patch.object(ui.host, 'tick'), \
+                patch.object(ui.host, 'connect_phone', return_value='late'), \
+                patch.object(ui, 'open_plugin') as opened:
+            ui.select_projection_device(key)
+            worker.metrics['phone_connection'] = dict(request_id='late', result='failed', reason='connection_timeout')
+            ui.tick()
+            opened.assert_not_called()  # The old phone is still connected.
+            worker.metrics.update(phone_connected=False, phone_session=5)
+            ui.tick()
+            opened.assert_not_called()
+            worker.metrics['phone_connected'] = True
+            ui.tick()
+            opened.assert_called_once_with('carplay', projection_engine=True)
+        self.assertFalse(ui.projection_devices_open)

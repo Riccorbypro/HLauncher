@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>dev.hlauncher.hondalinkprobe</string>
+    <key>CFBundleDisplayName</key><string>HondaLink Probe</string>
+    <key>CFBundleName</key><string>HondaLinkProbe</string>
+    <key>CFBundleExecutable</key><string>HondaLinkProbe</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleVersion</key><string>5</string>
+    <key>CFBundleShortVersionString</key><string>0.5.0</string>
+    <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
+    <key>LSRequiresIPhoneOS</key><true/>
+    <key>MinimumOSVersion</key><string>16.0</string>
+    <key>UIDeviceFamily</key><array><integer>1</integer></array>
+    <key>UILaunchScreen</key><dict/>
+    <key>UISupportedInterfaceOrientations</key>
+    <array>
+        <string>UIInterfaceOrientationLandscapeLeft</string>
+        <string>UIInterfaceOrientationLandscapeRight</string>
+    </array>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>CFBundleURLSchemes</key><array><string>com.honda.hondalink.connect</string></array>
+        </dict>
+    </array>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Find this iPhone’s CarPlay control service and connect to a CarPlay viewer.</string>
+    <key>NSBonjourServices</key>
+    <array><string>_airplay._tcp</string><string>_carplay-ctrl._tcp</string></array>
+    <key>NSAppTransportSecurity</key>
+    <dict><key>NSAllowsLocalNetworking</key><true/></dict>
+    <key>UIBackgroundModes</key><array><string>external-accessory</string></array>
+    <key>UISupportedExternalAccessoryProtocols</key>
+    <array>
+        <string>jp.co.honda.rd.dispaudio.app.generals</string>
+        <string>jp.co.honda.rd.dispaudio.app.hondalink</string>
+    </array>
+    <key>UIApplicationSceneManifest</key>
+    <dict>
+        <key>UIApplicationSupportsMultipleScenes</key><true/>
+        <key>UISceneConfigurations</key>
+        <dict>
+            <key>UIWindowSceneSessionRoleApplication</key>
+            <array><dict><key>UISceneDelegateClassName</key><string>ProbeSceneDelegate</string></dict></array>
+            <key>UIWindowSceneSessionRoleExternalDisplayNonInteractive</key>
+            <array><dict><key>UISceneDelegateClassName</key><string>ProbeSceneDelegate</string></dict></array>
+        </dict>
+    </dict>
+</dict>
+</plist>

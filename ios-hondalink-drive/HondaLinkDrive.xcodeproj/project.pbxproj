@@ -1,0 +1,65 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+        BB0000000000000000000001 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DisplayLab.swift"; sourceTree = "<group>"; };
+        BB0000000000000000000002 = { isa = PBXBuildFile; fileRef = BB0000000000000000000001; };
+
+        AA0000000000000000000001 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Spotify.swift"; sourceTree = "<group>"; };
+        AA0000000000000000000002 = { isa = PBXBuildFile; fileRef = AA0000000000000000000001; };
+        AA0000000000000000000003 = { isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/spotify/ios-sdk.git"; requirement = { kind = exactVersion; version = "5.0.1"; }; };
+        AA0000000000000000000004 = { isa = XCSwiftPackageProductDependency; package = AA0000000000000000000003; productName = SpotifyiOS; };
+        AA0000000000000000000005 = { isa = PBXBuildFile; productRef = AA0000000000000000000004; };
+
+		05F9EE58E5BC0D73431D0274 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Accessory.swift"; sourceTree = "<group>"; };
+		1BE9FB5475339A2F5F6AE4B5 = { isa = PBXBuildFile; fileRef = 05F9EE58E5BC0D73431D0274; };
+		2A03595AA76C0A520ECBAD55 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App.swift"; sourceTree = "<group>"; };
+		CF57C2353903BB0BD6FDA4AA = { isa = PBXBuildFile; fileRef = 2A03595AA76C0A520ECBAD55; };
+		7F5F83030E9CA9221EDB3699 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Canvas.swift"; sourceTree = "<group>"; };
+		1E4606F1A91DAEAB070A6D58 = { isa = PBXBuildFile; fileRef = 7F5F83030E9CA9221EDB3699; };
+		7288ACA0CA806003E2413F37 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DriveModel.swift"; sourceTree = "<group>"; };
+		4409EE94485F4F06D2862757 = { isa = PBXBuildFile; fileRef = 7288ACA0CA806003E2413F37; };
+		809838A52D0ABE22C5B7A8CE = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HDMI.swift"; sourceTree = "<group>"; };
+		CC088BE76678D83AFF2750D0 = { isa = PBXBuildFile; fileRef = 809838A52D0ABE22C5B7A8CE; };
+		EB80885C38DA46260D4CC486 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HondaLink.swift"; sourceTree = "<group>"; };
+		E0123E41A7F91AC831976BCD = { isa = PBXBuildFile; fileRef = EB80885C38DA46260D4CC486; };
+		E19E46DAC05A1B5B9A6C5387 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MapsLink.swift"; sourceTree = "<group>"; };
+		3C3E500D7AA933BE857B7CF1 = { isa = PBXBuildFile; fileRef = E19E46DAC05A1B5B9A6C5387; };
+		EBC69ED7B9DD698E89FAEA75 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Music.swift"; sourceTree = "<group>"; };
+		28B277F41697E2E8F82C562B = { isa = PBXBuildFile; fileRef = EBC69ED7B9DD698E89FAEA75; };
+		2C9C80D9C6F673B358E89905 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Navigation.swift"; sourceTree = "<group>"; };
+		222E0E8C9248AFB7806167A7 = { isa = PBXBuildFile; fileRef = 2C9C80D9C6F673B358E89905; };
+		A0BE19FFBA56F38E21A4B391 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RadioSession.swift"; sourceTree = "<group>"; };
+		0D46E9D243AAEA75FC1DCDD7 = { isa = PBXBuildFile; fileRef = A0BE19FFBA56F38E21A4B391; };
+		FEA32B5AE046D39D888E7ED4 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RemoteInput.swift"; sourceTree = "<group>"; };
+		03DE4036A32C2FA1882F3525 = { isa = PBXBuildFile; fileRef = FEA32B5AE046D39D888E7ED4; };
+		0C44A784460EDE947F5D8F8C = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Vehicle.swift"; sourceTree = "<group>"; };
+		87FA886211A09200AFDB7C53 = { isa = PBXBuildFile; fileRef = 0C44A784460EDE947F5D8F8C; };
+		50DA8480E7ACB899F9E23617 = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info.plist"; sourceTree = "<group>"; };
+		5C86AE449DE67FBB0B4E5919 = { isa = PBXFileReference; lastKnownFileType = text; path = "README.md"; sourceTree = "<group>"; };
+		198D84614FE5135970D533B9 = { isa = PBXFileReference; lastKnownFileType = text; path = "build.sh"; sourceTree = "<group>"; };
+		2FA2F4B61E8D921BCCDA9636 = { isa = PBXFileReference; lastKnownFileType = text; path = "test.sh"; sourceTree = "<group>"; };
+		189C47DC2CC9A0E9DF77C5D8 = { isa = PBXFileReference; lastKnownFileType = text; path = "preview.sh"; sourceTree = "<group>"; };
+		AFC82BC1453BBEB2474BFB77 = { isa = PBXFileReference; lastKnownFileType = text; path = "generate-vehicle.py"; sourceTree = "<group>"; };
+		3D13FD228AD8B5C2363B77CE = { isa = PBXFileReference; lastKnownFileType = folder; path = "tests"; sourceTree = "<group>"; };
+		B16428E089142D6EA77FFDCD = { isa = PBXFileReference; lastKnownFileType = folder; path = "tools"; sourceTree = "<group>"; };
+		315F850D29BCA32F55FF2737 = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HondaLinkDrive.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		730FF0CCCFA3BA0C2934AA08 = { isa = PBXGroup; children = (BB0000000000000000000001, AA0000000000000000000001, 05F9EE58E5BC0D73431D0274, 2A03595AA76C0A520ECBAD55, 7F5F83030E9CA9221EDB3699, 7288ACA0CA806003E2413F37, 809838A52D0ABE22C5B7A8CE, EB80885C38DA46260D4CC486, E19E46DAC05A1B5B9A6C5387, EBC69ED7B9DD698E89FAEA75, 2C9C80D9C6F673B358E89905, A0BE19FFBA56F38E21A4B391, FEA32B5AE046D39D888E7ED4, 0C44A784460EDE947F5D8F8C, 50DA8480E7ACB899F9E23617, 5C86AE449DE67FBB0B4E5919, 198D84614FE5135970D533B9, 2FA2F4B61E8D921BCCDA9636, 189C47DC2CC9A0E9DF77C5D8, AFC82BC1453BBEB2474BFB77, 3D13FD228AD8B5C2363B77CE, B16428E089142D6EA77FFDCD, 3BA97485A5542947BC313DAF); sourceTree = "<group>"; };
+		3BA97485A5542947BC313DAF = { isa = PBXGroup; children = (315F850D29BCA32F55FF2737); name = Products; sourceTree = "<group>"; };
+		D9812BD6E55717275FD2F224 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (BB0000000000000000000002, AA0000000000000000000002, 1BE9FB5475339A2F5F6AE4B5, CF57C2353903BB0BD6FDA4AA, 1E4606F1A91DAEAB070A6D58, 4409EE94485F4F06D2862757, CC088BE76678D83AFF2750D0, E0123E41A7F91AC831976BCD, 3C3E500D7AA933BE857B7CF1, 28B277F41697E2E8F82C562B, 222E0E8C9248AFB7806167A7, 0D46E9D243AAEA75FC1DCDD7, 03DE4036A32C2FA1882F3525, 87FA886211A09200AFDB7C53); runOnlyForDeploymentPostprocessing = 0; };
+		33A11ECAD9BED4707099D028 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (AA0000000000000000000005); runOnlyForDeploymentPostprocessing = 0; };
+		A63BAF5243C24F382F8143E7 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		F72F62DF2EA8207B9DFD9884 = { isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = (); inputPaths = ("$(PROJECT_DIR)/generate-vehicle.py", "$(PROJECT_DIR)/tools/make-icon.swift", "$(PROJECT_DIR)/../hlauncher/protocol/vehicle_signals.py", "$(PROJECT_DIR)/../hlauncher/protocol/vehicle_signals.json"); name = "Generate vehicle definitions and app icons"; outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Vehicle.json", "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AppIcon60x60@2x.png", "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AppIcon60x60@3x.png", "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AppIcon.png"); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = "set -euo pipefail\nout=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\nmkdir -p \"$out\" \"$DERIVED_FILE_DIR/icon-modules\"\nPYTHONDONTWRITEBYTECODE=1 /usr/bin/env python3 \"$PROJECT_DIR/generate-vehicle.py\" > \"$out/Vehicle.json\"\nmac_sdk=$(xcrun --sdk macosx --show-sdk-path)\nxcrun --sdk macosx swift -sdk \"$mac_sdk\" -module-cache-path \"$DERIVED_FILE_DIR/icon-modules\" \"$PROJECT_DIR/tools/make-icon.swift\" \"$out\"\n"; };
+		969454721DE2F05FBE1A7990 = { isa = XCBuildConfiguration; buildSettings = { SDKROOT = "iphoneos"; IPHONEOS_DEPLOYMENT_TARGET = "26.0"; SWIFT_VERSION = "5.0"; CLANG_ENABLE_MODULES = "YES"; ENABLE_USER_SCRIPT_SANDBOXING = "NO"; }; name = Debug; };
+		B2461C8BF038584CC8D81086 = { isa = XCBuildConfiguration; buildSettings = { SDKROOT = "iphoneos"; IPHONEOS_DEPLOYMENT_TARGET = "26.0"; SWIFT_VERSION = "5.0"; CLANG_ENABLE_MODULES = "YES"; ENABLE_USER_SCRIPT_SANDBOXING = "NO"; }; name = Release; };
+		3710685E2B8A31A7ABD8A385 = { isa = XCConfigurationList; buildConfigurations = (969454721DE2F05FBE1A7990, B2461C8BF038584CC8D81086); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		2A3949F3197F1875525C5C89 = { isa = XCBuildConfiguration; buildSettings = { PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = "dev.hlauncher.hondalinkdrive"; INFOPLIST_FILE = "Info.plist"; GENERATE_INFOPLIST_FILE = "NO"; TARGETED_DEVICE_FAMILY = "1"; CODE_SIGN_STYLE = "Automatic"; OTHER_LDFLAGS = "$(inherited) -ObjC"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = "NO"; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks"; MARKETING_VERSION = "0.4.0"; CURRENT_PROJECT_VERSION = "6"; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; DEBUG_INFORMATION_FORMAT = "dwarf"; }; name = Debug; };
+		353252CDB1968BC67F7B0605 = { isa = XCBuildConfiguration; buildSettings = { PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = "dev.hlauncher.hondalinkdrive"; INFOPLIST_FILE = "Info.plist"; GENERATE_INFOPLIST_FILE = "NO"; TARGETED_DEVICE_FAMILY = "1"; CODE_SIGN_STYLE = "Automatic"; OTHER_LDFLAGS = "$(inherited) -ObjC"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = "NO"; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks"; MARKETING_VERSION = "0.4.0"; CURRENT_PROJECT_VERSION = "6"; SWIFT_OPTIMIZATION_LEVEL = "-O"; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym"; }; name = Release; };
+		B574759299B429C0A86C9933 = { isa = XCConfigurationList; buildConfigurations = (2A3949F3197F1875525C5C89, 353252CDB1968BC67F7B0605); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		5A352077B02B77BFF79DB94F = { isa = PBXNativeTarget; packageProductDependencies = (AA0000000000000000000004); buildConfigurationList = B574759299B429C0A86C9933; buildPhases = (F72F62DF2EA8207B9DFD9884, D9812BD6E55717275FD2F224, 33A11ECAD9BED4707099D028, A63BAF5243C24F382F8143E7); buildRules = (); dependencies = (); name = HondaLinkDrive; productName = HondaLinkDrive; productReference = 315F850D29BCA32F55FF2737; productType = "com.apple.product-type.application"; };
+		F6AAD12E9BE6F0A1EBB82A81 = { isa = PBXProject; packageReferences = (AA0000000000000000000003); attributes = { BuildIndependentTargetsInParallel = YES; LastUpgradeCheck = 2610; }; buildConfigurationList = 3710685E2B8A31A7ABD8A385; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = 730FF0CCCFA3BA0C2934AA08; productRefGroup = 3BA97485A5542947BC313DAF; projectDirPath = ""; projectRoot = ""; targets = (5A352077B02B77BFF79DB94F); };
+	};
+	rootObject = F6AAD12E9BE6F0A1EBB82A81;
+}
