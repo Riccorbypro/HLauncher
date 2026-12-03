@@ -314,8 +314,20 @@ class Maintenance:
     def hotspot(self):
         creds = self.state.credentials()
         captive_portal.configure_dns()
+        btt = os.environ.get('HLAUNCHER_BOARD') == 'btt-pi2'
+        def activate_btt():
+            command = ['nmcli','--wait','30','connection','up','HLauncher Recovery']
+            try:
+                self.run(command, timeout=35)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+                if isinstance(exc, subprocess.CalledProcessError) and exc.returncode != 3:
+                    raise
+                time.sleep(1)
+                self.run(command, timeout=35)
+
         def run(args, stage, **kwargs):
-            try:return self.run(args, **kwargs)
+            try:
+                return args() if callable(args) else self.run(args, **kwargs)
             except (OSError, subprocess.SubprocessError) as exc:
                 # Keep the useful failure, without logging argv (which may contain PSK).
                 detail = getattr(exc,'stderr',None) or getattr(exc,'stdout',None) or ''
@@ -324,7 +336,8 @@ class Maintenance:
                 for secret in (creds['password'],creds['ssid']):
                     detail=detail.replace(secret,'[redacted]')
                 detail=re.sub(r'[\x00-\x1f\x7f]','',detail)[:280]
-                reason = ('Required Wi-Fi tool is missing: '+args[0] if isinstance(exc,FileNotFoundError)
+                reason = ('Required Wi-Fi tool is missing: '+('nmcli' if callable(args) else args[0])
+                          if isinstance(exc,FileNotFoundError)
                           else 'Wi-Fi command timed out' if isinstance(exc,subprocess.TimeoutExpired)
                           else detail or 'Wi-Fi command failed')
                 failure=dict(operation='hotspot',stage=stage,error=type(exc).__name__,
@@ -332,17 +345,33 @@ class Maintenance:
                 atomic_json(self.state.folder/'maintenance-failure.json',failure)
                 print(json.dumps(dict(state='hotspot_failed',**failure)),flush=True)
                 raise ValueError('Hotspot '+stage+': '+reason) from None
-        domain = run(['iw','reg','get'],'country check',timeout=5).stdout
-        if not re.search(r'^country [A-Z]{2}:', domain, re.MULTILINE):
+        def prepare_country():
+            domain = run(['iw','reg','get'],'country check',timeout=5).stdout
             configured = os.environ.get('HLAUNCHER_WIFI_COUNTRY', 'US')
             country = configured if re.fullmatch('[A-Z]{2}', configured) else 'US'
-            run(wifi_country_command(country), 'country setup', timeout=15)
+            expected = rf'^\s*country {country}:'
+            if btt:
+                if not re.search(expected, domain, re.MULTILINE):
+                    run(wifi_country_command(country), 'country setup', timeout=15)
+                    for _ in range(4):
+                        time.sleep(.5)
+                        domain = run(['iw','reg','get'],'country check',timeout=5).stdout
+                        if re.search(expected, domain, re.MULTILINE):
+                            break
+            elif not re.search(r'^country [A-Z]{2}:', domain, re.MULTILINE):
+                run(wifi_country_command(country), 'country setup', timeout=15)
+
+        if not btt:
+            prepare_country()
         # rfkill and NetworkManager keep separate radio state. Enable both, even
         # if the initial boot unblocked rfkill before NM restored a disabled state.
         with self.scan_lock:
             run(['rfkill','unblock','wifi'],'radio enable',timeout=5)
             run(['nmcli','radio','wifi','on'],'radio enable',timeout=10)
-            self._wifi_scan(refresh=True)
+            if btt:
+                prepare_country()
+            else:
+                self._wifi_scan(refresh=True)
         rc = run(['nmcli','-t','-f','NAME','connection','show'],'profile check',timeout=5).stdout.splitlines()
         if 'HLauncher Recovery' not in rc:
             run(['nmcli','connection','add','type','wifi','ifname','wlan0','con-name','HLauncher Recovery',
@@ -353,7 +382,10 @@ class Maintenance:
         else:
             run(['nmcli','connection','modify','HLauncher Recovery','802-11-wireless.ssid',creds['ssid'],
                  'wifi-sec.psk',creds['password']], 'profile update', timeout=10)
-        run(['nmcli','--wait','15','connection','up','HLauncher Recovery'],'activation',timeout=20)
+        if btt:
+            run(activate_btt, 'activation')
+        else:
+            run(['nmcli','--wait','15','connection','up','HLauncher Recovery'],'activation',timeout=20)
         self.ap = True
         (self.state.folder/'maintenance-failure.json').unlink(missing_ok=True)
 
