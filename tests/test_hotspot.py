@@ -27,6 +27,29 @@ class Hotspot(unittest.TestCase):
         m.hotspot();self.assertTrue(m.ap)
         self.assertLess(self.calls.index(['rfkill','unblock','wifi']),self.calls.index(['nmcli','radio','wifi','on']))
         self.assertLess(self.calls.index(['nmcli','radio','wifi','on']),next(i for i,a in enumerate(self.calls) if 'up' in a))
+
+    def test_btt_enables_wifi_before_country_and_retries_activation_timeout(self):
+        activation = ['nmcli','--wait','30','connection','up','HLauncher Recovery']
+        domains = iter(('country 00: DFS-UNSET\n', 'country ZA: DFS-ETSI\n'))
+        def run(args, **kwargs):
+            if args == ['iw','reg','get']:
+                self.calls.append(args)
+                return SimpleNamespace(stdout=next(domains))
+            if args == activation and activation not in self.calls:
+                self.calls.append(args)
+                raise subprocess.CalledProcessError(3,args,stderr='Error: Timeout expired')
+            return self.fake_run(args, **kwargs)
+        with patch.dict('os.environ', HLAUNCHER_BOARD='btt-pi2', HLAUNCHER_WIFI_COUNTRY='ZA'), \
+                patch('hlauncher.recovery.time.sleep'):
+            m = Maintenance(self.state,run)
+            m.hotspot()
+        self.assertTrue(m.ap)
+        self.assertEqual(self.calls[:5], [
+            ['rfkill','unblock','wifi'], ['nmcli','radio','wifi','on'],
+            ['iw','reg','get'], ['iw','reg','set','ZA'], ['iw','reg','get'],
+        ])
+        self.assertEqual(self.calls.count(activation), 2)
+        self.assertFalse((self.folder/'maintenance-failure.json').exists())
     def test_unknown_country_defaults_to_us_before_enabling_radio(self):
         def run(args,**kw):
             if args==['iw','reg','get']:
