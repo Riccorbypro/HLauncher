@@ -33,6 +33,8 @@ class Resampler:
         self.lib.soxr_process.restype=C.c_char_p
         self.lib.soxr_delete.argtypes=[C.c_void_p]
         self.lib.soxr_delete.restype=None
+        self.lib.soxr_clear.argtypes=[C.c_void_p]
+        self.lib.soxr_clear.restype=C.c_char_p
         # The variable-rate engine also works at a fixed ratio and emits small
         # capture blocks without waiting for a playback-sized FFT batch.
         if realtime:
@@ -73,5 +75,12 @@ class Resampler:
 
     def close(self):
         if self.state:self.lib.soxr_delete(self.state);self.state=None
+
+    def reset(self):
+        """Reuse the converter for the next burst without carrying over its history."""
+        error = self.lib.soxr_clear(self.state)
+        if error:
+            raise RuntimeError(error.decode())
+        self.finished = False
 
     def __del__(self):self.close()
