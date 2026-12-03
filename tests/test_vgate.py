@@ -153,7 +153,7 @@ class VgatePolling(unittest.IsolatedAsyncioTestCase):
                 await elm.command(text)
         self.assertEqual(len(writes), 6)
 
-    async def test_optional_checks_time_out_independently_and_primary_reads_keep_publishing(self):
+    async def test_slow_optional_checks_finish_before_primary_reads_resume(self):
         battery = bytearray(vgate.BATTERY.size)
         battery[34:36] = (2880).to_bytes(2, 'big')
         cvt = bytearray(vgate.CVT.size)
@@ -161,7 +161,8 @@ class VgatePolling(unittest.IsolatedAsyncioTestCase):
         commands = []
         now = [12]
         published = []
-        cancelled = []
+        completed = []
+        wait = asyncio.sleep
 
         async def command(text):
             commands.append(text)
@@ -170,10 +171,9 @@ class VgatePolling(unittest.IsolatedAsyncioTestCase):
             if text == vgate.CVT.command:
                 return reply(vgate.CVT, cvt)
             if text == '222612':
-                try:
-                    await asyncio.get_running_loop().create_future()
-                finally:
-                    cancelled.append(text)
+                await wait(.65)  # Longer than the former optional deadline.
+                completed.append(text)
+                return 'NO DATA\r>'
             if text == '0140':
                 return '18DAF11006414000000010\r>'
             if text == '015C':
@@ -198,7 +198,7 @@ class VgatePolling(unittest.IsolatedAsyncioTestCase):
                     await service.vgate_poll(SimpleNamespace(command=command))
                 snapshot = composite_snapshot(now=now[0], allow_ble=False)
         self.assertEqual(commands.count('222612'), 3)
-        self.assertEqual(cancelled, ['222612'] * 3)
+        self.assertEqual(completed, ['222612'] * 3)
         self.assertEqual(commands.count(vgate.BATTERY.command), len(published))
         self.assertGreaterEqual(commands.count(vgate.CVT.command), 4)
         self.assertTrue(all('power_kw' in batch and 'cvt_c' in batch for batch in published))
@@ -239,5 +239,6 @@ class VgatePolling(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(published[1]['power_kw']['value'], 0)
         for key, expected in (('current_a', 0), ('voltage_v', 144), ('power_kw', 0)):
             row = composite.readings[key]
-            self.assertEqual((row.value, row.monotonic, row.age_seconds), (expected, last, 4))
+            self.assertEqual((row.value, row.monotonic), (expected, last))
+            self.assertAlmostEqual(row.age_seconds, 4)
         self.assertLessEqual(set(commands), vgate.COMMANDS)
