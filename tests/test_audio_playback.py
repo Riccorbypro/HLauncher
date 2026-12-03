@@ -135,14 +135,17 @@ class AudioPlayback(unittest.TestCase):
         blocks=[]
         while (mixed:=output.mix()) is not None:blocks.append(mixed)
         entry=output.streams[('tail',1)]
+        converter=entry.resampler
         entry.last_input-=1
         while (mixed:=output.mix()) is not None:blocks.append(mixed)
         self.assertEqual(sum(map(len,blocks)),4800*8)
-        self.assertIsNone(entry.resampler)
+        self.assertIs(entry.resampler, converter)
+        self.assertTrue(converter.finished)
         self.assertIsNone(output.mix())
         output.feed('tail',message)
         output.mix()
-        self.assertIsNotNone(entry.resampler)
+        self.assertIs(entry.resampler, converter)
+        self.assertFalse(converter.finished)
 
     def test_legacy_bluetooth_override_cannot_redirect_main_hdmi_audio(self):
         device = 'bluealsa:DEV=11:22:33:44:55:66,PROFILE=a2dp'

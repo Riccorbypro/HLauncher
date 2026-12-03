@@ -127,11 +127,12 @@ class Playback:
                 if entry.rate != RATE:
                     if entry.resampler is None:
                         entry.resampler = Resampler(entry.rate, RATE)
+                    elif entry.resampler.finished:
+                        entry.resampler.reset()
                     samples = entry.resampler.process(samples)
-            elif entry.resampler is not None and time.monotonic()-entry.last_input > .15:
+            elif (entry.resampler is not None and not entry.resampler.finished
+                  and time.monotonic()-entry.last_input > .15):
                 samples = entry.resampler.flush()
-                entry.resampler.close()
-                entry.resampler = None
             if samples is not None:
                 if len(samples):
                     entry.converted_peak = max(entry.converted_peak, float(np.max(np.abs(samples))))
