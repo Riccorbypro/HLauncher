@@ -49,14 +49,13 @@ def supported_pids(base, data):
 
 
 class VgateEngineReadings:
-    """Try at most one optional query in the primary IMA/CVT polling gap."""
+    """Start at most one optional query when the primary polling gap permits."""
 
     MIN_BUDGET_SECONDS = 0.3
     POLL_SECONDS = {'vtec': 2, 'oil': 3, 'soc': 2}
     MODE01_FIELDS = {'oil': (vgate.OIL_TEMPERATURE_PID, 'oil_temp_c'),
                      'soc': (vgate.BATTERY_SOC_PID, 'soc_percent')}
     MAX_MISSES = 3
-    FIELDS = ('oil_temp_c', 'vtec_pressure_switch', 'vtec_solenoid_command', 'soc_percent')
 
     def __init__(self, reader: vgate.Reader):
         self.reader = reader
@@ -72,8 +71,11 @@ class VgateEngineReadings:
             return {}
         self.next_at[field] = now + self.POLL_SECONDS[field]
         try:
-            samples = await asyncio.wait_for(self._read(field), budget)
-        except (asyncio.TimeoutError, RuntimeError) as exc:
+            # A cancelled ELM request can still own the next prompt. Finish
+            # this transaction before switching routes. If the adapter-level
+            # command times out, let the service disconnect the session.
+            samples = await self._read(field)
+        except RuntimeError as exc:
             self.reader.selected = None
             log.debug('Vgate %s check failed: %s', field, exc)
             samples = None
@@ -277,6 +279,10 @@ class Service:
                     await asyncio.sleep(.15)
                 await asyncio.sleep(.4 if names else 1)
             raise RuntimeError('OBD dongle disconnected')
+        except Exception:
+            if self.hybrid:
+                self.devices.pop(self.target, None)
+            raise
         finally:
             if self.client:
                 try:await asyncio.wait_for(self.client.disconnect(),2)
@@ -290,8 +296,6 @@ class Service:
         readings = read_json(VGATE_READINGS).get('readings', {})
         if not isinstance(readings, dict):
             readings = {}
-        for key in engine.FIELDS:
-            readings.pop(key, None)
         next_cvt = failures = 0
         while self.client.is_connected:
             started = time.monotonic()
