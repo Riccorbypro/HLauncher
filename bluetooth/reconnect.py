@@ -10,6 +10,8 @@ REQUIRED={'0000110a-0000-1000-8000-00805f9b34fb',
 
 
 PROFILE_RETRY_DELAYS = (8, 16, 32)
+HANDSFREE_PROFILE = '0000111e-0000-1000-8000-00805f9b34fb'
+HANDSFREE_FOLLOWUP_DELAY = 3
 CONNECTION_STATUS_MAX_AGE = 5
 
 
@@ -41,6 +43,13 @@ class ReconnectPolicy:
         self.profile_attempts = 0
         self.next_profile_attempt = 0
 
+    def followup_profile(self, device):
+        """Target HFP on the first partial-link retry when the radio advertises it."""
+        if device.get('Connected') and self.profile_attempts == 0:
+            if HANDSFREE_PROFILE in {str(uuid).lower() for uuid in device.get('UUIDs', [])}:
+                return HANDSFREE_PROFILE
+        return None
+
     def ready(self, peer, controller, device, hondalink=None):
         if peer != self.peer:
             self.peer = peer
@@ -52,7 +61,8 @@ class ReconnectPolicy:
         if device.get('Connected'):
             if self.link_since is None:
                 self.link_since = now
-                self.next_profile_attempt = now + PROFILE_RETRY_DELAYS[0]
+                delay = HANDSFREE_FOLLOWUP_DELAY if self.followup_profile(device) else PROFILE_RETRY_DELAYS[0]
+                self.next_profile_attempt = now + delay
                 self.backoff = 2
             if hondalink is True:
                 # The radio opened its app transport. Leave that ACL alone even
@@ -132,20 +142,32 @@ def main():
                                  if device.get('Connected') else None)
                     if not policy.ready(peer,controller,device,connected):continue
                     interface=dbus.Interface(bus.get_object('org.bluez',path),'org.bluez.Device1')
+                    profile = policy.followup_profile(device)
                     attempt=policy.begin()
                     def complete(success,error=None):
                         if generation!=epoch or policy.attempt is not attempt:return
                         policy.complete(success,attempt)
-                        if error:log.warning('Radio connection deferred: %s',str(error)[:160])
+                        if error:
+                            operation = 'HandsFreeLink profile retry' if profile else 'Radio connection'
+                            log.warning('%s deferred: %s', operation, str(error)[:160])
+                        elif profile:
+                            log.info('HandsFreeLink profile retry accepted by BlueZ')
                     if not device.get('Trusted'):
                         props=dbus.Interface(bus.get_object('org.bluez',path),'org.freedesktop.DBus.Properties')
                         props.Set('org.bluez.Device1','Trusted',dbus.Boolean(True),reply_handler=lambda:None,error_handler=lambda e:None)
-                    if device.get('Connected'):
+                    if profile:
+                        log.info('Retrying the HandsFreeLink profile while waiting for HondaLink')
+                    elif device.get('Connected'):
                         log.info('Retrying missing radio profiles while waiting for HondaLink')
                     else:
                         log.info('Connecting to HandsFreeLink')
                     try:
-                        interface.Connect(reply_handler=lambda:complete(True),error_handler=lambda e:complete(False,e),timeout=12)
+                        callbacks = dict(reply_handler=lambda: complete(True),
+                                         error_handler=lambda error: complete(False, error), timeout=12)
+                        if profile:
+                            interface.ConnectProfile(profile, **callbacks)
+                        else:
+                            interface.Connect(**callbacks)
                     except dbus.DBusException as error:complete(False,error)
                     break
             except (dbus.DBusException,OSError,ValueError) as error:log.warning('Radio reconnect: %s',str(error)[:160])
