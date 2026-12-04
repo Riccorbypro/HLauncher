@@ -65,6 +65,7 @@ class Boot(unittest.TestCase):
             self.assertFalse(policy.ready('radio', controller, device, False))
             now[0] = due
             self.assertTrue(policy.ready('radio', controller, device, False))
+            self.assertIsNone(policy.followup_profile(device))
             attempt = policy.begin()
             self.assertFalse(policy.ready('radio', controller, device, False))
             policy.complete(True, attempt)
@@ -72,6 +73,41 @@ class Boot(unittest.TestCase):
         self.assertFalse(policy.ready('radio', controller, device, False))
         device['Connected'] = False
         self.assertTrue(policy.ready('radio', controller, device, False))
+
+    def test_first_partial_connection_retry_targets_the_advertised_hands_free_profile(self):
+        now = [0]
+        policy = reconnect.ReconnectPolicy(lambda: now[0])
+        controller = {'Powered': True, 'UUIDs': reconnect.REQUIRED}
+        handsfree = '0000111e-0000-1000-8000-00805f9b34fb'
+        device = {'Paired': True, 'Connected': False, 'UUIDs': [handsfree.upper()]}
+        self.assertTrue(policy.ready('radio', controller, device))
+        self.assertIsNone(policy.followup_profile(device))
+        policy.complete(True, policy.begin())
+
+        device['Connected'] = True
+        self.assertFalse(policy.ready('radio', controller, device, False))
+        now[0] = 2.99
+        self.assertFalse(policy.ready('radio', controller, device, False))
+        now[0] = 3
+        self.assertFalse(policy.ready('radio', controller, device, None))
+        self.assertTrue(policy.ready('radio', controller, device, False))
+        self.assertEqual(policy.followup_profile(device), handsfree)
+        policy.complete(False, policy.begin())
+        now[0] = 11
+        self.assertTrue(policy.ready('radio', controller, device, False))
+        self.assertIsNone(policy.followup_profile(device))
+
+    def test_open_app_transport_skips_the_hands_free_retry(self):
+        now = [0]
+        policy = reconnect.ReconnectPolicy(lambda: now[0])
+        controller = {'Powered': True, 'UUIDs': reconnect.REQUIRED}
+        device = {'Paired': True, 'Connected': True,
+                  'UUIDs': ['0000111e-0000-1000-8000-00805f9b34fb']}
+        self.assertFalse(policy.ready('radio', controller, device, False))
+        now[0] = 3
+        self.assertFalse(policy.ready('radio', controller, device, True))
+        now[0] = 10
+        self.assertFalse(policy.ready('radio', controller, device, False))
 
     def test_open_hondalink_stops_retries_for_the_current_link(self):
         now = [0]
