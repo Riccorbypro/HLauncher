@@ -129,6 +129,9 @@ class ChannelService(Service):
                     notes=str(release.get('body') or '')[:128000])
 
     def check(self):
+        if self.config.get('local_only') is True:
+            self.report('idle', 'Use Local update on the HLauncher hotspot')
+            return
         if self.beta_enabled() and updater.read(self.state/'settings.json').get('source_updates') is True:
             from .source_updates import check
             return check(self)
@@ -215,6 +218,8 @@ class ChannelService(Service):
                     available_built_at=info.get('built_at'), **branch_status)
 
     def install_version(self, version):
+        if self.config.get('local_only') is True:
+            raise ValueError('This image accepts signed local updates only')
         updater.version(version)
         source_offer = updater.read(self.cache/'source-offer.json')
         if source_offer.get('version') == version:
