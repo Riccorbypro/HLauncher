@@ -114,12 +114,16 @@ class CompositeOBD(unittest.TestCase):
             rpm=sample(3600, 100), speed_kph=sample(0, 100), pedal_percent=sample(0, 100)))
         dashboard = Dashboard(720, 480)
         dashboard.temperature_unit = 'C'
-        with patch('PIL.ImageDraw.ImageDraw.text', autospec=True) as draw_text:
+        with patch('hlauncher.ui.obd_dashboard.number') as dial_number, \
+                patch('hlauncher.ui.obd_widgets.number') as widget_number, \
+                patch('PIL.ImageDraw.ImageDraw.text', autospec=True) as draw_text:
             self.assertEqual(dashboard.render_snapshot(data).size, (720, 480))
-        text = [call.args[2] for call in draw_text.call_args_list]
-        for expected in ('−3.7', '144.0 V', '71', '87', '36', '3600', '0', '0%', 'Unavailable'):
-            with self.subTest(label=expected):
-                self.assertIn(expected, text)
+        dial_values = [call.args[2] for call in dial_number.call_args_list]
+        widget_values = [call.args[2] for call in widget_number.call_args_list]
+        self.assertEqual(dial_values, ['0', '71', '87', '36'])
+        self.assertIn('Unavailable', [call.args[2] for call in draw_text.call_args_list])
+        self.assertEqual(widget_values[:3], ['−3.7', '144.0 V', '0%'])
+        self.assertEqual(dashboard.needle_values['rpm'], 3600)
 
     def test_charge_and_the_acceleration_pair_expire_independently(self):
         self.write_vgate(soc_percent=sample(0, 96))
@@ -133,6 +137,17 @@ class CompositeOBD(unittest.TestCase):
         self.assertFalse(obd.composite_snapshot(self.ble, 101, vehicle=vehicle).readings)
         mixed = radio(101, accel_x_g=sample(0.1, 100), accel_y_g=sample(0.2, 101))
         self.assertFalse(obd.composite_snapshot(self.ble, 101, vehicle=mixed).readings)
+
+    def test_throttle_expires_independently_of_carhome_pedal(self):
+        self.write_vgate(throttle_percent=sample(16, 100), voltage_v=sample(144, 100))
+        data = obd.composite_snapshot(self.ble, 101, vehicle=radio(101, pedal_percent=sample(0, 101)))
+        throttle = data.readings['throttle_percent']
+        self.assertEqual((throttle.value, throttle.unit, throttle.source), (16, '%', 'Vgate'))
+        self.assertEqual(data.readings['pedal_percent'].value, 0)
+        later = obd.composite_snapshot(self.ble, 103, vehicle=radio(103, pedal_percent=sample(50, 103)))
+        self.assertEqual(set(later.readings), {'pedal_percent', 'voltage_v'})
+        self.write_vgate(throttle_percent=sample(101, 103))
+        self.assertNotIn('throttle_percent', obd.composite_snapshot(self.ble, 103).readings)
 
     def test_vgate_engine_fields_age_independently_and_keep_their_meaning(self):
         self.write_vgate(oil_temp_c=sample(0, 96), vtec_pressure_switch=sample(True, 95),

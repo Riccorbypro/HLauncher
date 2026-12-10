@@ -317,6 +317,20 @@ class RadioUI(unittest.TestCase):
         activate.assert_called_once_with('obd')
         self.assertEqual(ui.mode, 'plugin')
 
+    def test_obd_dashboard_style_cycles_and_persists(self):
+        ui = self.ui
+        ui.plugin_detail('obd')
+        self.assertEqual(Preferences(ui.prefs.path).obd_dashboard_style, 'instrument')
+        for style in ('flat', 'sport', 'instrument'):
+            with self.subTest(style=style):
+                next(action for _, action in ui.actions if action == ui.cycle_obd_dashboard_style)()
+                self.assertEqual(Preferences(ui.prefs.path).obd_dashboard_style, style)
+
+    def test_obd_unknown_dashboard_style_uses_default(self):
+        path = self.folder / 'style-settings.json'
+        path.write_text(json.dumps({'obd_dashboard_style': ['unknown']}))
+        self.assertEqual(Preferences(path).obd_dashboard_style, 'instrument')
+
     def test_obd_settings_switch_persists_both_temperature_choices(self):
         ui = self.ui
         ui.plugin_detail('obd')

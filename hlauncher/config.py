@@ -41,6 +41,12 @@ def serial_number():
 SAFETY_NOTICE_VERSION = 3
 CARPLAY_FRAME_RATES = (30, 60)
 WIFI_POWER_MODES = ('on', 'off', 'sleep')
+OBD_DASHBOARD_STYLES = {
+    'instrument': 'Instrument pod',
+    'flat': 'Flat HLauncher',
+    'sport': 'Sport backlight',
+}
+DEFAULT_OBD_DASHBOARD_STYLE = 'instrument'
 OBD_ACCEL_HISTORY_CHOICES = (5, 10, 15, 20, 30)
 OBD_BATTERY_HISTORY_CHOICES = (None, 15, 30, 60, 90, 120, 180)
 OBD_HISTORY_OPTIONS = {
@@ -66,6 +72,7 @@ class Preferences:
                      "wifi_delay_boot": True, "vehicle_model": "auto", "vehicle_model_vin": None,
                      "layout_theme": "oem", "vehicle_hidden": [], "include_beta_updates": False, "development_branch": "develop", "source_updates": False,
                      "home_pages": [], "carplay_fps": CARPLAY_FRAME_RATES[0], "obd_temperature_unit": "C",
+                     "obd_dashboard_style": DEFAULT_OBD_DASHBOARD_STYLE,
                      "obd_accel_history": 15, "obd_battery_history": None,
                      "projection_auto_launch": False, "startup_update_checks": True,
                      "carplay_auto_night": True, "android_auto_auto_night": True,
@@ -115,6 +122,9 @@ class Preferences:
             fps = loaded.get('carplay_fps')
             if type(fps) is int and fps in CARPLAY_FRAME_RATES:
                 self.data['carplay_fps'] = fps
+            style = loaded.get('obd_dashboard_style')
+            if isinstance(style, str) and style in OBD_DASHBOARD_STYLES:
+                self.data['obd_dashboard_style'] = style
             unit = loaded.get('obd_temperature_unit')
             if unit in ('C', 'F'):
                 self.data['obd_temperature_unit'] = unit
@@ -301,6 +311,24 @@ class Preferences:
             self.save(force=('carplay_fps',))
         except OSError:
             self.data['carplay_fps'] = previous
+            raise
+
+    @property
+    def obd_dashboard_style(self) -> str:
+        style = self.data['obd_dashboard_style']
+        if isinstance(style, str) and style in OBD_DASHBOARD_STYLES:
+            return style
+        return DEFAULT_OBD_DASHBOARD_STYLE
+
+    def cycle_obd_dashboard_style(self) -> None:
+        key = 'obd_dashboard_style'
+        previous = self.obd_dashboard_style
+        choices = tuple(OBD_DASHBOARD_STYLES)
+        self.data[key] = choices[(choices.index(previous) + 1) % len(choices)]
+        try:
+            self.save(force=(key,))
+        except OSError:
+            self.data[key] = previous
             raise
 
     @property

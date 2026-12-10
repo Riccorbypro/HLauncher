@@ -1,11 +1,11 @@
 # OBD Gauges
 
-Open **OBD Gauges** from Home. The combined dashboard shows speed (km/h)
-inside the RPM dial, accelerator-pedal position (**Throttle**), the VTEC
-indicator, and Transmission, Engine and Intake temperature dials. The
-accelerometer shows a fading XY trail without numeric values. The adjacent
-panels show signed IMA power, pack voltage and battery state of charge (SOC)
-with its sample history. There is no battery-temperature dial.
+Open **OBD Gauges** from Home. The tachometer shows segmented speed (km/h)
+inside a 0–8,000 RPM scale, with a redline at 6,800 RPM. Below the speed
+display, the outer accent-colored arc shows the accelerator pedal position
+and the inner red arc shows absolute throttle position. The display also
+shows Transmission, Engine and Intake temperatures, a fading XY acceleration
+trail, signed IMA power, pack voltage and battery state of charge (SOC) history.
 
 Back returns to HLauncher. The top-right button enters fullscreen. Tap
 anywhere in fullscreen to reveal or hide its exit button, then tap the button
@@ -15,6 +15,9 @@ foreground worker. The launcher-owned telemetry connections can stay open.
 
 In **Settings → Plugins → OBD Gauges**, tap a row to cycle its options:
 
+- **Dashboard style** cycles through **Instrument pod**, **Flat HLauncher**
+  and **Sport backlight**. Instrument pod is the default. All three follow
+  the launcher accent. Sport pairs the accent with a contrasting center glow.
 - **Choose Temperature Unit** applies °C or °F to all three dials (default °C).
 - **Accelerometer history** defaults to 15 s. Select 5, 10, 15, 20 or 30 s.
 - **Battery history** defaults to Auto, four times the accelerometer duration
@@ -22,17 +25,16 @@ In **Settings → Plugins → OBD Gauges**, tap a row to cycle its options:
 
 ## Telemetry
 
-The dashboard uses the existing read-only composite feed. Missing, invalid or
-stale current readings show a dash or an unavailable label. Zero is a real
-reading. Historical data ages out by sample timestamp, and the lines break
-across missing data. Readouts show the actual value even if a gauge or graph
-reaches its display limit.
+The dashboard uses the read-only composite feed. Each position ring fills
+from its own fresh sample. A reading of zero or an unavailable reading leaves
+its track unfilled. Other unavailable values show a dash or an unavailable
+label. Historical data ages out by sample timestamp, and the lines break
+across missing data. Numeric readouts show the actual value when a gauge
+or graph reaches its display limit.
 
 - **HondaLink or Pioneer CarHome** contributes speed, RPM, engine coolant,
-  intake, accelerator pedal, VTEC and acceleration when available. The
-  **Throttle** label refers to pedal demand (native API 167), not throttle-plate
-  angle. The native feed is established at radio session startup. Opening OBD
-  does not reconfigure it.
+  intake, accelerator pedal (native API 167), VTEC and acceleration when
+  available. The radio establishes its native feed at session startup.
 - **VSA acceleration** uses both axes and clear error status from the same
   CarHome 0x91 report. In the December 2 capture, all 2,060 paired samples had
   clear status. Longitudinal output tracked the speed derivative with reversed
@@ -43,10 +45,10 @@ reaches its display limit.
 - **Vgate iCar BLE** contributes CVT fluid temperature, pack voltage and
   IMA power. Positive power is assist and fills the theme-colored right side.
   Negative power is regen and fills the green left side. Power is calculated
-  from current and voltage in the same reply. The VTEC wordmark uses the
-  radio's VTEC status and is hidden when that reading is unavailable.
-  The Vgate pressure-switch and solenoid flags are separate diagnostics and
-  do not substitute for confirmed VTEC status.
+  from current and voltage in the same reply.
+- **Absolute throttle position** uses Vgate's read-only Mode 01 PID 11.
+  The reader accepts it from an ECU that advertises it in PID 00 and uses
+  the reported percentage directly. [CR-Z throttle parameter](https://pelican.clutch.engineering/cars/honda/cr-z/parameters)
 - **Battery SOC** uses the standard read-only Mode 01 PID 5B, and only an ECU
   that advertises it in PID 40 can supply the reading. SOC has been observed
   over Vgate in the car. This dashboard's PID 5B path has only been tested
@@ -54,8 +56,8 @@ reaches its display limit.
   shown independently, and no charge estimate is made from voltage.
   The graph has a 40–75% display window. The numeric percentage is not clipped.
   [CR-Z SOC parameter](https://pelican.clutch.engineering/cars/honda/cr-z/parameters)
-- The optional Mode 01 oil temperature and both Vgate VTEC flags remain
-  available to SDK consumers but are not displayed here.
+- SDK consumers can still read available VTEC status, Vgate VTEC diagnostics
+  and Mode 01 oil temperature.
 
 Set **HLAUNCHER_VGATE_AUTOCONNECT=1** in the launcher environment to enable the
 Vgate reader. Once CarHome is active, HLauncher uses the saved adapter or saves
@@ -68,8 +70,9 @@ apps before connecting.
 The host handoff expires after one second without a heartbeat. Individual
 radio readings expire after five seconds, except speed at two seconds and
 acceleration at 1.5 seconds. Radio samples clear on disconnect or session
-close. Vgate readings expire independently five seconds after their last
-valid sample. The dashboard targets 30 FPS. RPM and temperature needles ease
+close. Vgate throttle expires after three seconds. Other Vgate readings
+expire independently five seconds after their last valid sample. The dashboard
+targets 30 FPS. RPM and temperature needles ease
 toward received readings, with 25 ms and 60 ms response constants
 respectively. No values are extrapolated.
 
@@ -80,14 +83,12 @@ lists, with temperatures in °F and optional legacy hybrid values.
 
 ## Artwork and verification
 
-The VTEC vector is exported from the approved Figma instance, and the IMA
-vector is the supplied straight-edge wordmark. Their raster copies preserve
-transparency and render at their 139 × 19 and 74 × 12 dashboard slots without
-requiring an SVG library on the Pi. The sources and runtime PNGs are in
-**hlauncher/ui/assets/obd/**.
+The straight-edge IMA wordmark renders from the bundled transparent raster
+in **hlauncher/ui/assets/obd/**. The instrument faces and numerals are drawn
+at runtime with the same display library as the launcher.
 
 Run **python3 -m unittest discover -s tests -p 'test_obd*.py'**,
 **python3 -m unittest discover -s tests -p test_vgate.py**, and
 **python3 scripts/check_obd.py** for the offline renderer, freshness, CAN
-fixture, BLE parsing and real worker lifecycle checks. These do not verify
-this PID 5B path or the display's refresh rate on the target hardware.
+fixture, BLE parsing and real worker lifecycle checks across all three styles. Live PID 11 and PID 5B
+validation and display refresh measurements depend on the target hardware.

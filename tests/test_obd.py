@@ -258,21 +258,23 @@ class DashboardUI(unittest.TestCase):
                 for fullscreen in (False, True):
                     with self.subTest(unit=unit, fullscreen=fullscreen):
                         dashboard.fullscreen = fullscreen
-                        with patch('PIL.ImageDraw.ImageDraw.text', autospec=True) as draw_text:
+                        with patch('hlauncher.ui.obd_dashboard.number') as draw_number, \
+                                patch('hlauncher.ui.obd_dashboard.slanted_label') as draw_unit:
                             dashboard.render_snapshot(data)
-                        text = {call.args[1]: call.args[2] for call in draw_text.call_args_list}
-                        for dial, number in zip(TEMP_DIALS[fullscreen], expected):
-                            self.assertEqual(text[dial.x, dial.y - 4], number)
-                            self.assertEqual(text[dial.x, dial.y + 15], unit)
+                        readings = {call.args[1]: call.args[2] for call in draw_number.call_args_list}
+                        units = {call.args[1]: call.args[2] for call in draw_unit.call_args_list}
+                        for dial, number in zip(TEMP_DIALS, expected):
+                            self.assertEqual(readings[dial.x, dial.y - 2], number)
+                            self.assertEqual(units[dial.x, dial.y + 16], unit)
                         self.assertEqual(dashboard.needle_values, {'cvt_c': 71, 'coolant_c': 90, 'intake_c': 20})
 
     def test_needle_eases_quickly_while_numbers_remain_received_values(self):
         from hlauncher.ui.obd_dashboard import Dashboard
         dashboard = Dashboard(720, 480)
         dashboard.render_snapshot(self.snapshot(1, rpm=0, coolant_c=20))
-        with patch('PIL.ImageDraw.ImageDraw.text', autospec=True) as draw_text:
-            dashboard.render_snapshot(self.snapshot(1.05, rpm=2000, coolant_c=80))
-        self.assertIn('2000', [call.args[2] for call in draw_text.call_args_list])
+        with patch('hlauncher.ui.obd_dashboard.number') as draw_number:
+            dashboard.render_snapshot(self.snapshot(1.05, rpm=2000, coolant_c=80, speed_kph=67))
+        self.assertEqual(draw_number.call_args_list[0].args[2], '67')
         self.assertTrue(1600 < dashboard.needle_values['rpm'] < 2000)
         self.assertLess((dashboard.needle_values['coolant_c'] - 20) / 60,
                         dashboard.needle_values['rpm'] / 2000)

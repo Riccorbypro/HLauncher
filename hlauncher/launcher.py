@@ -1484,6 +1484,15 @@ class Launcher:
             self.event(state='settings_save_failed', error=str(exc))
         self.draw()
 
+    def cycle_obd_dashboard_style(self):
+        try:
+            self.prefs.cycle_obd_dashboard_style()
+            self.banner = ''
+        except OSError as exc:
+            self.banner = 'Could not save dashboard style'
+            self.event(state='settings_save_failed', error=str(exc))
+        self.draw()
+
     def toggle_obd_temperature_unit(self):
         unit = 'F' if self.prefs.obd_temperature_unit == 'C' else 'C'
         try:

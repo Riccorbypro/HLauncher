@@ -1,20 +1,19 @@
 """Live gauges. Bluetooth transport stays in the launcher-owned OBD service."""
 import time
 from hlauncher_sdk import Client
-from hlauncher_sdk.theme import load_accent
 from gauges import Dashboard, encode
 from hlauncher_sdk.obd import composite_snapshot
 
 
 def main():
-    client=Client();dashboard=Dashboard(client.width,client.height)
+    client=Client();dashboard=None
     active=False;pressed=False;last_xy=None;last_render=0;heartbeat=0;frames=0;vehicle=None;data=None
     try:
         while True:
             while message:=client.receive(0):
                 kind=message['type']
                 if kind=='host.activate':
-                    if dashboard.accent != load_accent():dashboard=Dashboard(client.width,client.height)
+                    dashboard=Dashboard(client.width,client.height)
                     active=True;last_render=0
                     client.status('OBD gauges',video_available=True)
                 elif kind in ('host.deactivate','host.stop'):
@@ -22,7 +21,8 @@ def main():
                 elif kind=='vehicle.gauges':
                     vehicle=message.get('snapshot')
                 elif kind=='touch.cancel':
-                    pressed=False;dashboard.touch('cancel',None)
+                    pressed=False
+                    if dashboard is not None:dashboard.touch('cancel',None)
                 elif kind=='touch' and active:
                     contacts=message.get('contacts',[])
                     contact=contacts[0] if contacts else {'action':'unused'}
@@ -41,6 +41,7 @@ def main():
             if now-heartbeat>=2:
                 gauges=data.legacy_gauges() if data else {}
                 client.send(type='health',metrics={'live_data_only':True,'frames':frames,'target_fps':30,
+                    'dashboard_style':dashboard.style if dashboard else None,
                     'gauge_values':gauges.get('values',[]),'gauge_sources':gauges.get('sources',[])})
                 heartbeat=now
             time.sleep(.003 if active else .02)

@@ -1,4 +1,5 @@
 """Presentation checks for the combined OBD screen."""
+import math
 import unittest
 
 from PIL import ImageChops
@@ -69,19 +70,65 @@ class CombinedDashboard(unittest.TestCase):
         dashboard.render_snapshot(snapshot(16))
         self.assertEqual([s.at for s in chart.samples], [3, 9])
 
-    def test_vtec_switch_and_solenoid_are_not_vehicle_vtec_status(self):
+    def test_each_saved_style_renders_a_distinct_dashboard(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        with TemporaryDirectory() as folder, patch('hlauncher.config.STATE_DIR', Path(folder)):
+            path = Path(folder) / 'settings.json'
+            faces = []
+            for style in ('instrument', 'flat', 'sport'):
+                with self.subTest(style=style):
+                    path.write_text(json.dumps({'obd_dashboard_style': style}))
+                    dashboard = Dashboard(720, 480)
+                    self.assertEqual(dashboard.style, style)
+                    image = dashboard.render_snapshot(snapshot(1, speed_kph=sample(67, 1),
+                                                                rpm=sample(3600, 1)))
+                    self.assertEqual(image.size, (720, 480))
+                    faces.append(image.crop((10, 74, 382, 445)).tobytes())
+            self.assertEqual(len(set(faces)), 3)
+
+    def test_sport_glow_and_pedal_follow_the_accent(self):
+        from hlauncher.ui.obd_palette import (
+            BLUE_MARKERS, COOL_GLOW, WARM_GLOW, accent_rgb, dashboard_palette,
+        )
+
+        blue = dashboard_palette('sport', accent_rgb('Blue'))
+        self.assertEqual((blue.major, blue.minor), BLUE_MARKERS['sport'])
+        self.assertEqual(blue.glow, WARM_GLOW)
+
+        green = dashboard_palette('sport', accent_rgb('Green'))
+        red = dashboard_palette('sport', accent_rgb('Red'))
+        self.assertEqual((green.glow, red.glow), (COOL_GLOW, COOL_GLOW))
+        self.assertGreater(green.pedal[1], max(green.pedal[0], green.pedal[2]))
+        self.assertNotEqual(green.major, blue.major)
+        custom = dashboard_palette('flat', accent_rgb('#bb7833'))
+        self.assertNotEqual(custom.pedal, blue.pedal)
+
+    def test_pedal_and_throttle_fill_separately_and_clear_when_missing(self):
         dashboard = Dashboard(720, 480)
-        missing = dashboard.render_snapshot(snapshot(1))
-        flags = dashboard.render_snapshot(snapshot(1, vtec_pressure_switch=sample(True, 1),
-                                                    vtec_solenoid_command=sample(False, 1)))
-        off = dashboard.render_snapshot(snapshot(1, vtec=sample(False, 1)))
-        on = dashboard.render_snapshot(snapshot(1, vtec=sample(True, 1)))
-        slot = (533, 431, 692, 456)
-        background = dashboard.bases[False].crop(slot)
-        self.assertIsNone(ImageChops.difference(missing.crop(slot), background).getbbox())
-        self.assertIsNone(ImageChops.difference(missing, flags).getbbox())
-        self.assertIsNotNone(ImageChops.difference(missing.crop(slot), off.crop(slot)).getbbox())
-        self.assertIsNotNone(ImageChops.difference(off.crop(slot), on.crop(slot)).getbbox())
+        empty = dashboard.render_snapshot(snapshot(1))
+        idle = dashboard.render_snapshot(snapshot(2, pedal_percent=sample(0, 2),
+                                                  throttle_percent=sample(16, 2)))
+        pedal_only = dashboard.render_snapshot(snapshot(3, pedal_percent=sample(50, 3)))
+
+        from hlauncher.ui.obd_palette import THROTTLE
+        # A point within each lower arc, including the short idle throttle fill.
+        pedal_point, throttle_point = (136, 415), (133, 400)
+        self.assertEqual(idle.getpixel(pedal_point), empty.getpixel(pedal_point))
+        self.assertLess(math.dist(idle.getpixel(throttle_point), THROTTLE), 24)
+        self.assertLess(math.dist(pedal_only.getpixel(pedal_point), dashboard.palette.pedal), 24)
+        self.assertEqual(pedal_only.getpixel(throttle_point), empty.getpixel(throttle_point))
+
+    def test_tachometer_arc_and_major_ticks_turn_red_only_past_6800(self):
+        dashboard = Dashboard(720, 480)
+        image = dashboard.render_snapshot(snapshot(1))
+        from hlauncher.ui.obd_palette import REDLINE
+        self.assertLess(math.dist(image.getpixel((347, 288)), REDLINE), 24)  # 7000 RPM
+        self.assertLess(math.dist(image.getpixel((367, 271)), REDLINE), 24)  # 6800 RPM
+        self.assertLess(math.dist(image.getpixel((338, 199)), dashboard.palette.major), 24)  # 6000 RPM
 
     def test_ima_uses_opposite_sides_of_zero_and_no_fill_for_missing(self):
         dashboard = Dashboard(720, 480)
@@ -89,7 +136,7 @@ class CombinedDashboard(unittest.TestCase):
         regen = dashboard.render_snapshot(snapshot(1, power_kw=sample(-3.7, 1)))
         boost = dashboard.render_snapshot(snapshot(1, power_kw=sample(5, 1)))
         zero = dashboard.render_snapshot(snapshot(1, power_kw=sample(0, 1)))
-        left, right = (573, 259), (604, 259)
+        left, right = (582, 287), (613, 287)
         self.assertEqual(regen.getpixel(left), (73, 201, 121))
         self.assertNotEqual(boost.getpixel(right), missing.getpixel(right))
         self.assertEqual(regen.getpixel(right), missing.getpixel(right))

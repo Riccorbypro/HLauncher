@@ -10,35 +10,20 @@ from sdk.hlauncher_sdk.fonts import font
 from sdk.hlauncher_sdk.obd import ACCEL_FIELDS, Reading
 
 from .home_art import blend
+from .obd_digits import number
+from .obd_geometry import PlotLayer, arc, bounds, circle, point, scaled
+from .obd_palette import DashboardPalette, PAPER
 
 ASSETS = Path(__file__).parent / 'assets' / 'obd'
-ACCEL_CENTER = (447, 311)
+ACCEL_CENTER = (456, 339)
 ACCEL_RADIUS = 77
 ACCEL_SCALE_G = 0.75
-IMA_BAR = (535, 255, 683, 262)
-IMA_ZERO = 590
+IMA_BAR = (544, 283, 692, 290)
+IMA_ZERO = 599
 IMA_REGEN_LIMIT_KW = 9
 IMA_BOOST_LIMIT_KW = 15
 REGEN = (73, 201, 121)
-CHART = (562, 339, 688, 382)
-
-
-@dataclass(frozen=True)
-class WidgetColors:
-    panel: tuple[int, int, int]
-    background: tuple[int, int, int]
-    edge: tuple[int, int, int]
-    text: tuple[int, int, int]
-    muted: tuple[int, int, int]
-    primary: tuple[int, int, int]
-
-    @property
-    def grid(self):
-        return blend(self.background, self.edge, 0.28)
-
-    @property
-    def highlight(self):
-        return blend(self.primary, self.text, 0.45)
+CHART = (571, 367, 697, 410)
 
 
 @dataclass(frozen=True)
@@ -80,41 +65,10 @@ class History:
             yield run
 
 
-class PlotLayer:
-    """Supersample only the moving plot, keeping the 30 FPS frame small."""
-
-    scale = 2
-
-    def __init__(self, box):
-        left, top, right, bottom = box
-        self.origin = left, top
-        self.size = right - left, bottom - top
-        self.layer = Image.new('RGBA', scaled(self.size, self.scale))
-        self.draw = ImageDraw.Draw(self.layer)
-
-    def point(self, x, y):
-        return scaled((x - self.origin[0], y - self.origin[1]), self.scale)
-
-    def dot(self, x, y, radius, color):
-        self.draw.ellipse(bounds(*self.point(x, y), radius * self.scale), fill=color)
-
-    def paste(self, image):
-        layer = self.layer.resize(self.size, Image.Resampling.LANCZOS)
-        image.paste(layer, self.origin, layer)
-
-
 def acceleration_point(x_g: float, y_g: float) -> tuple[float, float]:
     """Positive axes point right and up. Clamp radially, preserving direction."""
     scale = (ACCEL_RADIUS - 8) / max(ACCEL_SCALE_G, math.hypot(x_g, y_g))
     return ACCEL_CENTER[0] + x_g * scale, ACCEL_CENTER[1] - y_g * scale
-
-
-def bounds(x, y, radius):
-    return x - radius, y - radius, x + radius, y + radius
-
-
-def scaled(coords, scale):
-    return tuple(round(coord * scale) for coord in coords)
 
 
 def label(draw, xy, text, size, fill, *, weight=400, anchor='mm'):
@@ -122,50 +76,71 @@ def label(draw, xy, text, size, fill, *, weight=400, anchor='mm'):
 
 
 @lru_cache(maxsize=1)
-def wordmarks():
-    with Image.open(ASSETS / 'ima.png') as f:
-        ima = f.convert('RGBA')
-    with Image.open(ASSETS / 'vtec.png') as f:
-        vtec = f.convert('RGBA')
-    off = vtec.convert('L').point(lambda value: round(35 + 0.47 * value))
-    muted = Image.merge('RGBA', (off, off, off, vtec.getchannel('A')))
-    return ima, vtec, muted
+def ima_wordmark():
+    with Image.open(ASSETS / 'ima.png') as logo:
+        return logo.convert('RGBA')
 
 
-def _contour(draw, top, bottom, fill, edge, scale):
+def _contour(top, bottom, right, cut, corner):
     """Panels share a cutout concentric with the acceleration gauge."""
     cx, cy = ACCEL_CENTER
-    radius, corner, right = ACCEL_RADIUS + 8, 10, 697
-    path = [(cx + math.sqrt(radius**2 - (y - cy)**2), y) for y in range(bottom, top - 1, -1)]
+    path = [(cx + math.sqrt(max(0, cut**2 - (y - cy)**2)), y)
+            for y in range(bottom, top - 1, -1)]
     for yy, angles in ((top + corner, range(-90, 1, 5)), (bottom - corner, range(0, 91, 5))):
         path.extend((right - corner + corner * math.cos(math.radians(angle)),
                      yy + corner * math.sin(math.radians(angle))) for angle in angles)
-    path = [scaled(xy, scale) for xy in path]
-    draw.polygon(path, fill=fill)
-    draw.line(path + [path[0]], fill=edge, width=scale, joint='curve')
+    return path
+
+
+def _stroke(draw, scale, path, ink, width):
+    draw.line([scaled(p, scale) for p in path], fill=ink,
+              width=max(1, round(width * scale)), joint='curve')
 
 
 class HybridWidgets:
-    def __init__(self, colors: WidgetColors, acceleration_seconds: int, battery_seconds: int):
+    def __init__(self, colors: DashboardPalette, acceleration_seconds: int, battery_seconds: int):
         self.colors = colors
         self.acceleration = History(acceleration_seconds)
         self.charge = History(battery_seconds)
 
     def draw_static(self, draw, scale):
         c = self.colors
-        panel_fill = blend(c.background, c.panel, 0.4)
-        for top, bottom in ((227, 284), (293, 390)):
-            _contour(draw, top, bottom, panel_fill, blend(c.background, c.edge, 0.42), scale)
+        for top, bottom in ((255, 312), (321, 418)):
+            path = _contour(top, bottom, 706, 85, 10)
+            draw.polygon([scaled(p, scale) for p in path], fill=c.background)
+            _stroke(draw, scale, path + [path[0]], c.edge, 1.15)
+            if c.style != 'flat':
+                inset = _contour(top + 2, bottom - 2, 704, 87, 8)
+                _stroke(draw, scale, inset + [inset[0]], blend(c.background, c.track, 0.70), 0.65)
 
-        x, y = ACCEL_CENTER
-        r = ACCEL_RADIUS
-        draw.ellipse(scaled(bounds(x, y, r), scale), fill=c.panel,
-                     outline=blend(c.background, c.edge, 0.7), width=round(1.4 * scale))
-        for radius in (26, 51):
-            draw.ellipse(scaled(bounds(x, y, radius), scale), outline=c.grid, width=scale)
-        axis = blend(c.background, c.edge, 0.42)
-        draw.line(scaled((x - r + 6, y, x + r - 6, y), scale), fill=axis, width=scale)
-        draw.line(scaled((x, y - r + 6, x, y + r - 6), scale), fill=axis, width=scale)
+        center = ACCEL_CENTER
+        x, y = center
+        circle(draw, scale, center, ACCEL_RADIUS, fill=c.panel, outline=c.edge, width=1.1)
+        if c.style == 'instrument':
+            circle(draw, scale, center, 74.5, outline=blend(c.panel, c.edge, 0.50), width=0.8)
+            arc(draw, scale, center, 76, 208, 327, blend(c.edge, PAPER, 0.38), 0.8)
+        elif c.style == 'sport':
+            for r in range(74, 57, -1):
+                fill = blend(c.panel, c.tone, 0.25 * math.exp(-((r - 73) / 7)**2))
+                circle(draw, scale, center, r, fill=fill)
+            arc(draw, scale, center, 75, 195, 417, c.edge, 1.1)
+
+        grid = blend(c.panel, c.track, 0.53)
+        for radius in (25, 49):
+            circle(draw, scale, center, radius, outline=grid, width=0.85)
+        axis = blend(c.panel, c.edge, 0.49)
+        _stroke(draw, scale, ((x - 69, y), (x + 69, y)), axis, 1)
+        _stroke(draw, scale, ((x, y - 69), (x, y + 69)), axis, 1)
+        for angle in range(0, 360, 45):
+            major = angle % 90 == 0
+            if not major and c.style == 'flat':
+                continue
+            marks = (point(center, 69 if major else 70, angle), point(center, 72, angle))
+            _stroke(draw, scale, marks, c.major if major else c.minor, 1.2 if major else 0.8)
+
+    @property
+    def numeral_lean(self):
+        return {'instrument': 0.12, 'flat': 0.10, 'sport': 0.15}[self.colors.style]
 
     def render(self, image, readings, now):
         pen = ImageDraw.Draw(image)
@@ -215,11 +190,11 @@ class HybridWidgets:
         value = power.value if power is not None else None
         sign = '−' if value is not None and value < 0 else '+' if value else ''
         reading = '—' if value is None else f'{sign}{abs(value):.1f}'
-        label(pen, (563, 245), reading, 24, c.text if power is not None else c.muted,
-              weight=700, anchor='rs')
-        label(pen, (570, 245), 'kW', 14, c.muted, weight=600, anchor='ls')
-        ima, _, _ = wordmarks()
-        image.paste(ima, (610, 235), ima)
+        number(image, (572, 273), reading, 18, c.text if power is not None else c.muted,
+               anchor='rs', lean=self.numeral_lean)
+        label(pen, (579, 273), 'kW', 14, c.muted, weight=600, anchor='ls')
+        ima = ima_wordmark()
+        image.paste(ima, (619, 263), ima)
 
         left, top, right, bottom = IMA_BAR
         pen.rectangle(IMA_BAR, fill=c.grid)
@@ -232,18 +207,18 @@ class HybridWidgets:
             if end > IMA_ZERO:
                 pen.rectangle((IMA_ZERO + 1, top, end, bottom), fill=c.primary)
         pen.line((IMA_ZERO, top - 2, IMA_ZERO, bottom + 3), fill=c.edge)
-        label(pen, (left, 274), 'REGEN', 10, c.muted, weight=600, anchor='lm')
-        label(pen, (right, 274), 'BOOST', 10, c.muted, weight=600, anchor='rm')
+        label(pen, (left, 302), 'REGEN', 10, c.muted, weight=600, anchor='lm')
+        label(pen, (right, 302), 'BOOST', 10, c.muted, weight=600, anchor='rm')
 
     def draw_charge(self, image, pen, now, voltage, soc):
         c = self.colors
-        label(pen, (562, 321), '— V' if voltage is None else f'{voltage.value:.1f} V', 14,
-              c.text if voltage is not None else c.muted, weight=700, anchor='ls')
-        label(pen, (684, 321), '—%' if soc is None else f'{soc.value:.0f}%', 24,
-              c.text if soc is not None else c.muted, weight=700, anchor='rs')
+        number(image, (571, 349), '— V' if voltage is None else f'{voltage.value:.1f} V', 11,
+               c.text if voltage is not None else c.muted, anchor='ls', lean=self.numeral_lean)
+        number(image, (693, 349), '—%' if soc is None else f'{soc.value:.0f}%', 18,
+               c.text if soc is not None else c.muted, anchor='rs', lean=self.numeral_lean)
         left, top, right, bottom = CHART
         for level, y in (('75%', top), ('40%', bottom)):
-            label(pen, (left - 3, y), level, 10, c.muted, anchor='rm')
+            number(image, (left - 3, y), level, 8, c.muted, anchor='rm', lean=self.numeral_lean)
             pen.line((left, y, right, y), fill=c.grid)
         middle = (top + bottom) // 2
         pen.line((left, middle, right, middle), fill=c.grid)

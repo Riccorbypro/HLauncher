@@ -9,14 +9,15 @@ import time
 KEYS = ('rpm', 'coolant', 'pedal_percent', 'intake', 'baro_native', 'vtec')
 GAUGE_FIELDS = ('rpm', 'coolant_c', 'pedal_percent', 'intake_c', 'baro_native', 'vtec')
 VGATE_FIELDS = ('current_a', 'voltage_v', 'power_kw', 'cvt_c')
-VGATE_ENGINE_FIELDS = ('oil_temp_c', 'vtec_pressure_switch', 'vtec_solenoid_command')
+VGATE_ENGINE_FIELDS = ('oil_temp_c', 'vtec_pressure_switch', 'vtec_solenoid_command', 'throttle_percent')
 ACCEL_FIELDS = ('accel_x_g', 'accel_y_g')
-AGE_LIMITS = {'speed_kph': 2, **dict.fromkeys(ACCEL_FIELDS, 1.5)}
+AGE_LIMITS = {'speed_kph': 2, 'throttle_percent': 3, **dict.fromkeys(ACCEL_FIELDS, 1.5)}
 VGATE_HOLD_SECONDS = 5
 UNITS = {
     'rpm': 'rpm', 'coolant_c': '°C', 'pedal_percent': '%', 'intake_c': '°C',
     'baro_native': 'native', 'vtec': 'boolean', 'speed_kph': 'km/h',
     'current_a': 'A', 'voltage_v': 'V', 'power_kw': 'kW', 'cvt_c': '°C', 'soc_percent': '%',
+    'throttle_percent': '%',
     **dict.fromkeys(ACCEL_FIELDS, 'g'),
     'oil_temp_c': '°C', 'vtec_pressure_switch': 'boolean', 'vtec_solenoid_command': 'boolean',
 }
@@ -120,7 +121,7 @@ def _samples(state, now, source, fields, *, hold=5) -> dict[str, Reading]:
             continue
         if field == 'speed_kph' and not 0 <= value <= 400:
             continue
-        if field == 'soc_percent' and not 0 <= value <= 100:
+        if field in ('soc_percent', 'throttle_percent') and not 0 <= value <= 100:
             continue
         if name in ('coolant', 'intake'):
             value = (value - 32) * 5 / 9

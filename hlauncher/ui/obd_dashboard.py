@@ -1,52 +1,33 @@
 """Combined OBD dashboard in launcher-native 720 × 480 coordinates."""
-from dataclasses import dataclass
 import math
 import time
 
 from PIL import Image, ImageDraw
 from sdk.hlauncher_sdk.obd import CompositeSnapshot
-from sdk.hlauncher_sdk.theme import load_accent, PALETTE
+from sdk.hlauncher_sdk.theme import PALETTE, load_accent
 
 from . import home_art as art
 from .chrome import BACK_BOUNDS, render as chrome, scale_bounds
-from .obd_widgets import HybridWidgets, WidgetColors, bounds, label, scaled, wordmarks
+from .obd_digits import number, slanted_label
+from .obd_dials import (
+    TEMP_DIALS, draw_tach_face, draw_tach_needle, draw_temp_face, draw_temp_needle,
+    position_overlay, tach_labels,
+)
+from .obd_geometry import scaled
+from .obd_palette import accent_rgb, dashboard_palette
+from .obd_widgets import HybridWidgets
+
 
 SIZE = (720, 480)
 FULLSCREEN_BOUNDS = (654, 6, 710, 46)
-THROTTLE_BAR = (8, 426, 424, 441)
-
-
-@dataclass(frozen=True)
-class Dial:
-    x: int
-    y: int
-    radius: int
-    lo: int
-    hi: int
-
-    def point(self, radius, degrees):
-        angle = math.radians(degrees)
-        return self.x + math.cos(angle) * radius, self.y + math.sin(angle) * radius
-
-    def angle(self, value):
-        return 135 + 270 * min(1, max(0, (value - self.lo) / (self.hi - self.lo)))
-
-
-TEMPERATURES = (
-    ('cvt_c', 'Transmission', 20, 120),
-    ('coolant_c', 'Engine', 20, 120),
-    ('intake_c', 'Intake', -20, 85),
-)
-RPM_DIAL = {False: Dial(188, 244, 157, 0, 8000), True: Dial(188, 224, 173, 0, 8000)}
-TEMP_DIALS = {
-    fullscreen: tuple(Dial(x, 114 if fullscreen else 125, 38 if fullscreen else 34, lo, hi)
-                      for x, (_, _, lo, hi) in zip((435, 533, 631), TEMPERATURES))
-    for fullscreen in (False, True)
-}
 
 
 def inside(point, box):
     return point is not None and box[0] <= point[0] <= box[2] and box[1] <= point[1] <= box[3]
+
+
+def percent(reading):
+    return min(100, max(0, round(reading.value))) if reading is not None else 0
 
 
 class Dashboard:
@@ -59,62 +40,47 @@ class Dashboard:
         self.size = width, height
         self.show_clock = prefs.data['show_clock']
         self.temperature_unit = prefs.obd_temperature_unit
+        self.style = prefs.obd_dashboard_style
         selected = Themes(prefs.path.parent).get(prefs.data['layout_theme'])
         self.colors = resolved_colors(selected, 'menu', prefs.data['tile_color']) if selected.colors else {}
         self.accent = load_accent()
         self.theme = next((name for name, value in PALETTE.items() if value == self.accent), self.accent)
-        c = self.colors
-        self.palette = WidgetColors(
-            panel=c.get('panel', (18, 18, 24)), background=c.get('background', (9, 9, 13)),
-            edge=art.blend(c['panel'], c['text'], 0.55) if c else (151, 147, 160),
-            text=c.get('text', (244, 244, 247)), muted=c.get('muted', (145, 141, 156)),
-            primary=c.get('accent', art.blend(art.accent(self.theme), (220, 205, 224), 0.2)),
-        )
+        accent = self.colors['accent'] if self.colors else accent_rgb(self.accent)
+        self.palette = dashboard_palette(self.style, accent)
+        self.background = self.colors.get('background', (9, 9, 13))
         self.widgets = HybridWidgets(self.palette, prefs.obd_accel_history_seconds, prefs.obd_battery_history_seconds)
         self.home_box = scale_bounds(BACK_BOUNDS, self.size)
         self.fullscreen_box = scale_bounds(FULLSCREEN_BOUNDS, self.size)
         self.fullscreen = False
         self.controls_visible = False
         self.touch_target = None
-        self.bases = {mode: self.build_base(mode) for mode in (False, True)}
+        self.base = self.build_base()
+        self.tach_labels = tach_labels(self.style)
         self.header_key = None
         self.header = None
         self.needle_values: dict[str, float] = {}
         self.needle_at: float | None = None
 
-    def build_base(self, fullscreen):
-        c = self.palette
+    def build_base(self):
         scale = 3
-        image = Image.new('RGB', scaled(SIZE, scale), c.background)
-        if not self.colors and not fullscreen:
+        image = Image.new('RGB', scaled(SIZE, scale), self.background)
+        if not self.colors:
             tint = art.accent(self.theme)
             halo = Image.new('RGB', (90, 60))
-            halo.putdata([art.blend(c.background, tint, 0.06 * math.exp(-((x - 24) / 37)**2 - ((y - 12) / 10)**2))
+            halo.putdata([art.blend(self.background, tint,
+                                    0.06 * math.exp(-((x - 24) / 37)**2 - ((y - 12) / 10)**2))
                           for y in range(60) for x in range(90)])
             image = halo.resize(image.size, Image.Resampling.BILINEAR)
         draw = ImageDraw.Draw(image)
-        self.draw_dial(draw, RPM_DIAL[fullscreen], scale, large=True)
-        for dial in TEMP_DIALS[fullscreen]:
-            self.draw_dial(draw, dial, scale)
+        draw_tach_face(draw, scale, self.palette)
+        for dial in TEMP_DIALS:
+            draw_temp_face(draw, scale, dial, self.palette)
         self.widgets.draw_static(draw, scale)
-        return image.resize(SIZE, Image.Resampling.LANCZOS)
-
-    def draw_dial(self, draw, dial, scale, *, large=False):
-        c = self.palette
-        x, y, r = dial.x, dial.y, dial.radius
-        draw.ellipse(scaled(bounds(x, y, r), scale), fill=c.panel, outline=c.edge,
-                     width=round((1.8 if large else 1.1) * scale))
-        arc = r - (12 if large else 2)
-        draw.arc(scaled(bounds(x, y, arc), scale), 135, 405, fill=c.primary,
-                 width=(4 if large else 2) * scale)
-        for tick in range(13):
-            angle = 135 + tick * 22.5
-            major = tick % 2 == 0
-            outer = r - (19 if large else 6)
-            inner = outer - ((20 if major else 8) if large else (5 if major else 2))
-            color = c.edge if major else art.blend(c.panel, c.edge, 0.57)
-            draw.line(scaled((*dial.point(outer, angle), *dial.point(inner, angle)), scale), fill=color,
-                      width=round((1.7 if major and large else 0.75) * scale))
+        image = image.resize(SIZE, Image.Resampling.LANCZOS)
+        for dial in TEMP_DIALS:
+            slanted_label(image, (dial.x, dial.y + 51), dial.label, 12, self.palette.text, lean=0.075)
+        slanted_label(image, (253, 290), 'km/h', 14, self.palette.muted, anchor='rm')
+        return image
 
     def touch(self, action, point, now=None):
         if action == 'cancel':
@@ -159,24 +125,20 @@ class Dashboard:
                 cx, cy, sx, sy = cx + 6 * sx, cy + 6 * sy, -sx, -sy
             draw.line([(cx + sx * 6, cy), (cx, cy), (cx, cy + sy * 6)], fill=c.text, width=2)
 
-    def draw_needle(self, draw, key, dial, value, dt, *, large=False):
+    def eased(self, key, value, dt, response):
         if value is None:
             self.needle_values.pop(key, None)
-            return
+            return None
         old = self.needle_values.get(key, value)
-        alpha = 1 - math.exp(-dt / (0.025 if large else 0.06))
-        value = self.needle_values[key] = old + (value - old) * alpha
-        angle = dial.angle(value)
-        a = dial.point(dial.radius - (9 if large else 2), angle)
-        b = dial.point(dial.radius + (11 if large else 4), angle)
-        draw.line((a, b), fill=(242, 237, 249) if not self.colors else self.palette.text,
-                  width=10 if large else 2)
+        shown = old + (value - old) * (1 - math.exp(-dt / response))
+        self.needle_values[key] = shown
+        return shown
 
     def render_snapshot(self, snapshot: CompositeSnapshot, pressed=False, *, now=None):
         now = snapshot.monotonic if now is None else now
         dt = max(0, min(0.25, now - self.needle_at)) if self.needle_at is not None else 0.25
         self.needle_at = now
-        image = self.bases[self.fullscreen].copy()
+        image = self.base.copy()
         if not self.fullscreen:
             from ..wifi_status import indicator
             wifi = indicator()
@@ -186,52 +148,40 @@ class Dashboard:
                                      colors=self.colors, wifi=wifi).crop((0, 0, 720, 52))
                 self.header_key = key
             image.paste(self.header, (0, 0))
+        else:
+            image.paste(self.background, (0, 0, 720, 52))
+
         readings = snapshot.readings
-        draw = ImageDraw.Draw(image)
-        self.draw_gauges(draw, readings, dt)
-        self.draw_throttle_and_vtec(image, draw, readings)
+        pedal = percent(readings.get('pedal_percent'))
+        throttle = percent(readings.get('throttle_percent'))
+        if pedal or throttle:
+            origin, overlay = position_overlay(pedal, throttle, self.palette.pedal)
+            image.paste(overlay, origin, overlay)
+        self.draw_gauges(image, readings, dt)
         self.widgets.render(image, readings, now)
         if not self.fullscreen or self.controls_visible:
-            self.draw_fullscreen_button(draw)
+            self.draw_fullscreen_button(ImageDraw.Draw(image))
         return image if self.size == SIZE else image.resize(self.size, Image.Resampling.LANCZOS)
 
-    def draw_gauges(self, draw, readings, dt):
+    def draw_gauges(self, image, readings, dt):
         c = self.palette
-        dial = RPM_DIAL[self.fullscreen]
+        draw = ImageDraw.Draw(image)
         rpm = readings.get('rpm')
-        speed = readings.get('speed_kph')
-        self.draw_needle(draw, 'rpm', dial, rpm.value if rpm is not None else None, dt, large=True)
-        label(draw, (dial.x, dial.y + 7), f'{speed.value:.0f}' if speed is not None else '—',
-              108 if self.fullscreen else 100, c.text if speed is not None else c.muted, weight=700, anchor='ms')
-        label(draw, (dial.x + 33, dial.y + 38), 'km/h', 18, c.muted, anchor='lm')
-        label(draw, (dial.x + 21, dial.y + 114), f'{rpm.value:.0f}' if rpm is not None else '—',
-              36, c.text if rpm is not None else c.muted, weight=700, anchor='rs')
-        label(draw, (dial.x + 35, dial.y + 104), 'rpm', 18, c.muted, anchor='lm')
+        draw_tach_needle(image, self.eased('rpm', rpm.value if rpm is not None else None, dt, 0.025), self.style)
+        origin, tach_numbers = self.tach_labels
+        image.paste(tach_numbers, origin, tach_numbers)
 
-        for (key, name, _, _), dial in zip(TEMPERATURES, TEMP_DIALS[self.fullscreen]):
-            row = readings.get(key)
+        speed = readings.get('speed_kph')
+        text = f'{speed.value:.0f}' if speed is not None else '—'
+        number(image, (253, 243), text, 54, c.text if speed is not None else c.muted,
+               anchor='rm', lean=0.17, segmented=True)
+
+        for dial in TEMP_DIALS:
+            row = readings.get(dial.key)
             value = row.value if row is not None else None
             shown = value * 9 / 5 + 32 if value is not None and self.temperature_unit == 'F' else value
-            self.draw_needle(draw, key, dial, value, dt)
-            label(draw, (dial.x, dial.y - 4), f'{shown:.0f}' if shown is not None else '—',
-                  22, c.text if shown is not None else c.muted, weight=700)
-            label(draw, (dial.x, dial.y + 15), f'°{self.temperature_unit}', 11, c.muted)
-            label(draw, (dial.x, dial.y + dial.radius + 16), name, 13, c.text, weight=600)
-
-    def draw_throttle_and_vtec(self, image, draw, readings):
-        c = self.palette
-        throttle = readings.get('pedal_percent')
-        left, top, right, bottom = THROTTLE_BAR
-        draw.rectangle(THROTTLE_BAR, fill=art.blend(c.background, c.panel, 0.45))
-        if throttle is not None:
-            fill = round((right - left + 1) * min(100, max(0, throttle.value)) / 100)
-            if fill:
-                draw.rectangle((left, top, left + fill - 1, bottom), fill=c.primary)
-        label(draw, (60, 458), 'Throttle', 18, c.text, weight=700, anchor='lm')
-        label(draw, (244, 459), '—%' if throttle is None else f'{throttle.value:.0f}%',
-              18, c.muted if throttle is None else c.text, weight=700, anchor='lm')
-
-        if (vtec := readings.get('vtec')) is not None:
-            _, active, inactive = wordmarks()
-            mark = active if vtec.value else inactive
-            image.paste(mark, (550, 434), mark)
+            needle = self.eased(dial.key, value, dt, 0.06)
+            draw_temp_needle(draw, dial, needle)
+            number(image, (dial.x, dial.y - 2), f'{shown:.0f}' if shown is not None else '—',
+                   18, c.text if shown is not None else c.muted, lean=0.11)
+            slanted_label(image, (dial.x, dial.y + 16), f'°{self.temperature_unit}', 10, c.muted, weight=600)

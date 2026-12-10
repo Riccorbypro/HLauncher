@@ -52,16 +52,17 @@ class VgateEngineReadings:
     """Start at most one optional query when the primary polling gap permits."""
 
     MIN_BUDGET_SECONDS = 0.3
-    POLL_SECONDS = {'vtec': 2, 'oil': 3, 'soc': 2}
-    MODE01_FIELDS = {'oil': (vgate.OIL_TEMPERATURE_PID, 'oil_temp_c'),
-                     'soc': (vgate.BATTERY_SOC_PID, 'soc_percent')}
+    POLL_SECONDS = {'vtec': 2, 'oil': 3, 'soc': 2, 'throttle': 1}
+    MODE01_FIELDS = {'oil': (0x40, vgate.OIL_TEMPERATURE_PID, 'oil_temp_c'),
+                     'soc': (0x40, vgate.BATTERY_SOC_PID, 'soc_percent'),
+                     'throttle': (0x00, vgate.ABSOLUTE_THROTTLE_PID, 'throttle_percent')}
     MAX_MISSES = 3
 
     def __init__(self, reader: vgate.Reader):
         self.reader = reader
         self.next_at = dict.fromkeys(self.POLL_SECONDS, 0)
         self.misses = dict.fromkeys(self.POLL_SECONDS, 0)
-        self.mode01_support: dict[str, set[int]] | None = None
+        self.mode01_support: dict[int, dict[str, set[int]]] = {}
 
     async def poll(self, now: float, budget: float) -> dict[str, int | float | bool]:
         if budget < self.MIN_BUDGET_SECONDS:
@@ -90,19 +91,20 @@ class VgateEngineReadings:
     async def _read(self, field):
         if field == 'vtec':
             return await self.reader.read(vgate.VTEC) or None
-        pid, name = self.MODE01_FIELDS[field]
-        if self.mode01_support is None:
-            bitmaps = await self.reader.read_mode01(vgate.MODE01_SUPPORT_PID)
+        support_pid, pid, name = self.MODE01_FIELDS[field]
+        if support_pid not in self.mode01_support:
+            bitmaps = await self.reader.read_mode01(support_pid)
             if not bitmaps:
                 return None
-            self.mode01_support = {ecu: supported_pids(vgate.MODE01_SUPPORT_PID, bitmap)
-                                   for ecu, bitmap in bitmaps.items()}
-            for key, (candidate, _) in self.MODE01_FIELDS.items():
-                if not any(candidate in pids for pids in self.mode01_support.values()):
+            supported = {ecu: supported_pids(support_pid, bitmap) for ecu, bitmap in bitmaps.items()}
+            self.mode01_support[support_pid] = supported
+            for key, (group, candidate, _) in self.MODE01_FIELDS.items():
+                if group == support_pid and not any(candidate in pids for pids in supported.values()):
                     self.next_at.pop(key, None)
             return {}
+        supported = self.mode01_support[support_pid]
         replies = await self.reader.read_mode01(pid)
-        values = {payload[0] for ecu, payload in replies.items() if pid in self.mode01_support.get(ecu, ())}
+        values = {payload[0] for ecu, payload in replies.items() if pid in supported.get(ecu, ())}
         if len(values) != 1:
             return None
         (raw,) = values

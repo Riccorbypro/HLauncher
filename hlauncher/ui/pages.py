@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter
 from .. import __version__
-from ..config import TILE_COLORS
+from ..config import OBD_DASHBOARD_STYLES, TILE_COLORS
 from ..colors import DEFAULTS,LIMITS
 from ..recovery import job_status, network_status
 from ..setup_state import SetupState
@@ -333,6 +333,8 @@ def plugin_detail(ui):
         rows.append(Row('Frame rate', ui.toggle_carplay_fps, value=f'{ui.prefs.carplay_fps} FPS'))
         rows.append(Row('Adapter icon',ui.adapter_branding_page))
     elif manifest.id == 'obd':
+        rows.append(Row('Dashboard style', ui.cycle_obd_dashboard_style,
+                        value=OBD_DASHBOARD_STYLES[ui.prefs.obd_dashboard_style]))
         rows.append(Row('Choose Temperature Unit', ui.toggle_obd_temperature_unit,
                         value=f'°{ui.prefs.obd_temperature_unit}'))
         rows.append(Row('Accelerometer history', ui.cycle_obd_accel_history,

@@ -137,6 +137,31 @@ class VgatePolling(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn({'soc_percent': 100}, results)
         self.assertNotIn('015C', commands)
 
+    async def test_absolute_throttle_requires_pid_00_support_from_the_replying_ecu(self):
+        commands = []
+        replies = iter(('18DAF111034111FF', '18DAF1100441112900', '18DAF11003411129',
+                        '18DAF11003411100'))
+
+        async def command(text):
+            commands.append(text)
+            if text == '0100':
+                return '18DAF11006410000008000\r>'
+            if text == '0111':
+                return next(replies, 'NO DATA') + '\r>'
+            if text == '0140':
+                return '18DAF11006414000000000\r>'
+            if text == '222612':
+                return 'NO DATA\r>'
+            return 'OK\r>'
+
+        optional = obd_service.VgateEngineReadings(vgate.Reader(SimpleNamespace(command=command)))
+        results = [await optional.poll(now, budget=0.5) for now in range(20)]
+        self.assertEqual([row for row in results if row],
+                         [{'throttle_percent': 41 * 100 / 255}, {'throttle_percent': 0}])
+        self.assertEqual(commands.count('0100'), 1)
+        self.assertEqual(commands.count('0140'), 1)
+        self.assertLessEqual(set(commands), vgate.COMMANDS)
+
     async def test_hybrid_elm_allows_only_the_exact_new_engine_queries_and_routes(self):
         writes = []
         tx = SimpleNamespace(properties=['write'])
@@ -146,12 +171,12 @@ class VgatePolling(unittest.IsolatedAsyncioTestCase):
             elm.notify(None, b'OK\r>')
 
         elm = obd_service.Elm(SimpleNamespace(write_gatt_char=write), tx, None, hybrid=True)
-        for text in ('0140', '015B', '015C', '222612', 'ATSHDA10F1', 'ATSHDB33F1'):
+        for text in ('0100', '0111', '0140', '015B', '015C', '222612', 'ATSHDA10F1', 'ATSHDB33F1'):
             self.assertEqual(await elm.command(text), 'OK\r>')
-        for text in ('010C', '015A', '222613', '2E2612', 'ATSHDA11F1', '04'):
+        for text in ('010C', '014C', '015A', '222613', '2E2612', 'ATSHDA11F1', '04'):
             with self.subTest(command=text), self.assertRaises(ValueError):
                 await elm.command(text)
-        self.assertEqual(len(writes), 6)
+        self.assertEqual(len(writes), 8)
 
     async def test_slow_optional_checks_finish_before_primary_reads_resume(self):
         battery = bytearray(vgate.BATTERY.size)
