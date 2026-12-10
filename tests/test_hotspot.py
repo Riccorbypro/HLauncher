@@ -29,7 +29,8 @@ class Hotspot(unittest.TestCase):
         self.assertLess(self.calls.index(['nmcli','radio','wifi','on']),next(i for i,a in enumerate(self.calls) if 'up' in a))
 
     def test_btt_enables_wifi_before_country_and_retries_activation_timeout(self):
-        activation = ['nmcli','--wait','30','connection','up','HLauncher Recovery']
+        activation = ['nmcli','--wait','30','connection','up','HLauncher Recovery','ifname','wlan0']
+        cancel = ['nmcli','--wait','8','connection','down','HLauncher Recovery']
         domains = iter(('country 00: DFS-UNSET\n', 'country ZA: DFS-ETSI\n'))
         def run(args, **kwargs):
             if args == ['iw','reg','get']:
@@ -49,7 +50,73 @@ class Hotspot(unittest.TestCase):
             ['iw','reg','get'], ['iw','reg','set','ZA'], ['iw','reg','get'],
         ])
         self.assertEqual(self.calls.count(activation), 2)
+        first, second = [i for i, call in enumerate(self.calls) if call == activation]
+        self.assertIn(cancel, self.calls[first + 1:second])
         self.assertFalse((self.folder/'maintenance-failure.json').exists())
+
+    def test_btt_keeps_the_hotspot_when_activation_finishes_at_the_timeout(self):
+        activation = ['nmcli','--wait','30','connection','up','HLauncher Recovery','ifname','wlan0']
+
+        def run(args, **kwargs):
+            if args == activation:
+                self.calls.append(args)
+                raise subprocess.CalledProcessError(3, args)
+            if 'GENERAL.STATE,GENERAL.CONNECTION,IP4.ADDRESS' in args:
+                self.calls.append(args)
+                return SimpleNamespace(stdout='100 (connected)\nHLauncher Recovery\n192.168.4.1/24\n')
+            return self.fake_run(args, **kwargs)
+
+        with patch.dict('os.environ', HLAUNCHER_BOARD='btt-pi2', HLAUNCHER_WIFI_COUNTRY='US'):
+            maintenance = Maintenance(self.state, run)
+            maintenance.hotspot()
+        self.assertTrue(maintenance.ap)
+        self.assertEqual(self.calls.count(activation), 1)
+        self.assertFalse(any('down' in call for call in self.calls))
+
+    def test_btt_retries_a_supplicant_timeout_after_clearing_the_pending_profile(self):
+        activation = ['nmcli','--wait','30','connection','up','HLauncher Recovery','ifname','wlan0']
+
+        def run(args, **kwargs):
+            if args == activation and activation not in self.calls:
+                self.calls.append(args)
+                raise subprocess.CalledProcessError(
+                    4, args, stderr='Error: Connection activation failed: 802.1X supplicant took too long to authenticate')
+            return self.fake_run(args, **kwargs)
+
+        with patch.dict('os.environ', HLAUNCHER_BOARD='btt-pi2', HLAUNCHER_WIFI_COUNTRY='US'), \
+                patch('hlauncher.recovery.time.sleep'):
+            maintenance = Maintenance(self.state, run)
+            maintenance.hotspot()
+        self.assertTrue(maintenance.ap)
+        first, second = [i for i, call in enumerate(self.calls) if call == activation]
+        self.assertIn(['nmcli','--wait','8','connection','down','HLauncher Recovery'],
+                      self.calls[first + 1:second])
+
+    def test_btt_repairs_the_existing_setup_profile_in_place(self):
+        def run(args, **kwargs):
+            if args == ['nmcli','-t','-f','NAME','connection','show']:
+                return SimpleNamespace(stdout='HLauncher Recovery\nHome network\n')
+            return self.fake_run(args, **kwargs)
+
+        with patch.dict('os.environ', HLAUNCHER_BOARD='btt-pi2', HLAUNCHER_WIFI_COUNTRY='US'):
+            Maintenance(self.state, run).hotspot()
+        modify = next(call for call in self.calls if 'modify' in call)
+        self.assertEqual(modify[:4], ['nmcli','connection','modify','HLauncher Recovery'])
+        fields = dict(zip(modify[4::2], modify[5::2]))
+        for name, value in {
+            'connection.interface-name': 'wlan0',
+            '802-11-wireless.mode': 'ap',
+            '802-11-wireless.band': 'bg',
+            '802-11-wireless.channel': '6',
+            'ipv4.method': 'shared',
+            'ipv4.addresses': '192.168.4.1/24',
+            'ipv4.may-fail': 'no',
+            'ipv6.method': 'disabled',
+            '802-11-wireless.ssid': self.creds['ssid'],
+            'wifi-sec.psk': self.creds['password'],
+        }.items():
+            with self.subTest(property=name):
+                self.assertEqual(fields.get(name), value)
     def test_unknown_country_defaults_to_us_before_enabling_radio(self):
         def run(args,**kw):
             if args==['iw','reg','get']:

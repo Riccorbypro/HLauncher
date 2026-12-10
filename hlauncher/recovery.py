@@ -315,13 +315,33 @@ class Maintenance:
         creds = self.state.credentials()
         captive_portal.configure_dns()
         btt = os.environ.get('HLAUNCHER_BOARD') == 'btt-pi2'
+        profile, interface = 'HLauncher Recovery', 'wlan0'
+        address = f'{captive_portal.ADDRESS}/24'
+
+        def btt_hotspot_active():
+            state = self.run(['nmcli','-g','GENERAL.STATE,GENERAL.CONNECTION,IP4.ADDRESS',
+                              'device','show',interface], timeout=5).stdout.splitlines()
+            return (len(state) >= 3 and state[0].split()[:1] == ['100']
+                    and state[1] == profile and address in state[2:])
+
         def activate_btt():
-            command = ['nmcli','--wait','30','connection','up','HLauncher Recovery']
+            command = ['nmcli','--wait','30','connection','up',profile,'ifname',interface]
             try:
                 self.run(command, timeout=35)
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
-                if isinstance(exc, subprocess.CalledProcessError) and exc.returncode != 3:
-                    raise
+                if isinstance(exc, subprocess.CalledProcessError):
+                    detail = str(exc.stderr or exc.stdout or '').lower()
+                    supplicant_timeout = exc.returncode == 4 and 'supplicant took too long' in detail
+                    if exc.returncode != 3 and not supplicant_timeout:
+                        raise
+                # The client's timeout does not establish the final device state.
+                # Keep a completed AP, or cancel only the stalled setup profile.
+                try:
+                    if btt_hotspot_active():
+                        return
+                    self.run(['nmcli','--wait','8','connection','down',profile], check=False, timeout=10)
+                except (OSError, subprocess.SubprocessError):
+                    pass
                 time.sleep(1)
                 self.run(command, timeout=35)
 
@@ -372,20 +392,26 @@ class Maintenance:
                 prepare_country()
             else:
                 self._wifi_scan(refresh=True)
-        rc = run(['nmcli','-t','-f','NAME','connection','show'],'profile check',timeout=5).stdout.splitlines()
-        if 'HLauncher Recovery' not in rc:
-            run(['nmcli','connection','add','type','wifi','ifname','wlan0','con-name','HLauncher Recovery',
-                 'ssid',creds['ssid'],'802-11-wireless.mode','ap','ipv4.method','shared',
-                 'ipv4.addresses','192.168.4.1/24','ipv6.method','disabled',
-                 'wifi-sec.key-mgmt','wpa-psk','wifi-sec.psk',creds['password'],
-                 'connection.autoconnect','no'],'profile creation',timeout=10)
+        profiles = run(['nmcli','-t','-f','NAME','connection','show'],'profile check',timeout=5).stdout.splitlines()
+        options = ['802-11-wireless.mode','ap','ipv4.method','shared','ipv4.addresses',address,
+                   'ipv6.method','disabled','wifi-sec.key-mgmt','wpa-psk','connection.autoconnect','no']
+        if btt:
+            # The kernel's world domain permits AP beacons on channel 6 even
+            # when it cannot load the configured country's regulatory data.
+            options += ['802-11-wireless.band','bg','802-11-wireless.channel','6','ipv4.may-fail','no']
+        if profile not in profiles:
+            run(['nmcli','connection','add','type','wifi','ifname',interface,'con-name',profile,
+                 'ssid',creds['ssid'],'wifi-sec.psk',creds['password'],*options], 'profile creation', timeout=10)
         else:
-            run(['nmcli','connection','modify','HLauncher Recovery','802-11-wireless.ssid',creds['ssid'],
-                 'wifi-sec.psk',creds['password']], 'profile update', timeout=10)
+            command = ['nmcli','connection','modify',profile,'802-11-wireless.ssid',creds['ssid'],
+                       'wifi-sec.psk',creds['password']]
+            if btt:
+                command += ['connection.interface-name',interface,*options]
+            run(command, 'profile update', timeout=10)
         if btt:
             run(activate_btt, 'activation')
         else:
-            run(['nmcli','--wait','15','connection','up','HLauncher Recovery'],'activation',timeout=20)
+            run(['nmcli','--wait','15','connection','up',profile],'activation',timeout=20)
         self.ap = True
         (self.state.folder/'maintenance-failure.json').unlink(missing_ok=True)
 
